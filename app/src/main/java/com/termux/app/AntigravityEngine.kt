@@ -15,6 +15,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -659,6 +660,40 @@ object AntigravityEngine {
             val code = conn.responseCode
             if (code == HttpURLConnection.HTTP_NOT_MODIFIED && !cachedJson.isNullOrBlank()) {
                 return@withContext Result.success(parseReleaseJson(JSONObject(cachedJson)))
+            }
+            val runningPrerelease = BuildConfig.VERSION_NAME.contains("alpha", ignoreCase = true) ||
+                BuildConfig.VERSION_NAME.contains("beta", ignoreCase = true) ||
+                BuildConfig.VERSION_NAME.contains("rc", ignoreCase = true)
+            if (code == HttpURLConnection.HTTP_NOT_FOUND || (runningPrerelease && code in 200..299)) {
+                val stableInfo = if (code in 200..299) {
+                    runCatching { parseReleaseJson(JSONObject(conn.inputStream.bufferedReader().readText())) }.getOrNull()
+                } else null
+                conn.disconnect()
+                conn = URL("https://api.github.com/repos/natsukiro/antigravity-android/releases?per_page=1")
+                    .openConnection() as HttpURLConnection
+                conn.connectTimeout = 5000
+                conn.readTimeout = 8000
+                conn.requestMethod = "GET"
+                conn.setRequestProperty("Accept", "application/vnd.github+json")
+                conn.setRequestProperty("User-Agent", "AntigravityAndroid/${BuildConfig.VERSION_NAME}")
+                val listCode = conn.responseCode
+                if (listCode in 200..299) {
+                    val arr = JSONArray(conn.inputStream.bufferedReader().readText())
+                    val firstObj = arr.optJSONObject(0)
+                    if (firstObj != null) {
+                        val anyInfo = parseReleaseJson(firstObj)
+                        val chosen = if (stableInfo != null && compareSemver(stableInfo.tagName, anyInfo.tagName) >= 0) {
+                            stableInfo
+                        } else {
+                            anyInfo
+                        }
+                        return@withContext Result.success(chosen)
+                    }
+                }
+                if (stableInfo != null) {
+                    return@withContext Result.success(stableInfo)
+                }
+                return@withContext Result.failure(IllegalStateException("HTTP $listCode"))
             }
             if (code !in 200..299) {
                 return@withContext Result.failure(IllegalStateException("HTTP $code"))

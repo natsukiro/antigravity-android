@@ -37,9 +37,71 @@ object ShizukuHelper {
         return isShizukuAppInstalled(context) && findRishBinary() != null
     }
 
+    fun findSuBinary(): File? {
+        val candidates = listOf(
+            "/system/bin/su",
+            "/system/xbin/su",
+            "/system_ext/bin/su",
+            "/sbin/su",
+            "/debug_ramdisk/su",
+            "/su/bin/su"
+        )
+        return candidates.map { File(it) }.firstOrNull { it.isFile && it.canExecute() }
+    }
+
+    fun isRootAvailable(): Boolean = findSuBinary() != null
+
     internal fun buildSilentInstallShellCommand(apkSizeBytes: Long): String {
         require(apkSizeBytes > 0L) { "APK size must be positive" }
         return "pm install -r -S $apkSizeBytes"
+    }
+
+    suspend fun installApkSilentlyWithRoot(apkFile: File): Result<String> = withContext(Dispatchers.IO) {
+        if (!apkFile.isFile || apkFile.length() <= 0L) {
+            return@withContext Result.failure(IllegalArgumentException("Invalid APK file"))
+        }
+        val su = findSuBinary()
+            ?: return@withContext Result.failure(IllegalStateException("su binary not found"))
+
+        val pmCmd = buildSilentInstallShellCommand(apkFile.length())
+        var proc: Process? = null
+        try {
+            val pb = ProcessBuilder(su.absolutePath, "-c", pmCmd).apply {
+                directory(File("/"))
+                redirectErrorStream(true)
+            }
+            proc = pb.start()
+            apkFile.inputStream().use { input ->
+                proc.outputStream.use { output ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        output.write(buf, 0, n)
+                    }
+                    output.flush()
+                }
+            }
+            val outputText = proc.inputStream.bufferedReader().use { it.readText().trim() }
+            val finished = proc.waitFor(90L, TimeUnit.SECONDS)
+            if (!finished) {
+                proc.destroyForcibly()
+                return@withContext Result.failure(IllegalStateException("Root install timed out"))
+            }
+            val code = proc.exitValue()
+            if (code == 0 && outputText.contains("Success", ignoreCase = true)) {
+                Result.success(outputText)
+            } else {
+                Result.failure(
+                    IllegalStateException(
+                        outputText.ifBlank { "Root pm install exited with code $code" }
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            runCatching { proc?.destroyForcibly() }
+            Result.failure(e)
+        }
     }
 
     /**

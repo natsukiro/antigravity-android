@@ -2529,6 +2529,23 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             }
             return
         }
+        if (ShizukuHelper.isRootAvailable()) {
+            Toast.makeText(this, getString(R.string.agy_toast_shizuku_installing), Toast.LENGTH_SHORT).show()
+            lifecycleScope.launch {
+                val res = ShizukuHelper.installApkSilentlyWithRoot(apkFile)
+                if (isFinishing || isDestroyed) return@launch
+                res.onSuccess {
+                    Toast.makeText(
+                        this@AntigravityMainActivity,
+                        getString(R.string.agy_toast_shizuku_install_ok),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }.onFailure {
+                    launchStandardApkInstaller(apkFile)
+                }
+            }
+            return
+        }
         launchStandardApkInstaller(apkFile)
     }
 
