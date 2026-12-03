@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="antigravity_app_name">Antigravity</string>
+    <string name="antigravity_app_name">Antigravity Root</string>
 
     <color name="agy_bg">#0B0D10</color>
     <color name="agy_surface">#14171D</color>

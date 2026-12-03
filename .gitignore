@@ -43,6 +43,7 @@ Thumbs.db
 *.keystore
 local.properties
 app/src/main/cpp/bootstrap-*.zip
+!app/src/main/assets/phone/templates/*.zip
 .kotlin/
 __pycache__/
 *.pyc

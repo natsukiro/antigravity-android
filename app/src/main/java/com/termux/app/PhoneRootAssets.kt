@@ -12,9 +12,17 @@ object PhoneRootAssets {
         localBinDir.mkdirs()
         val toolLink = File(localBinDir, "phone-root")
         val nativeBin = File(ctx.applicationInfo.nativeLibraryDir, "libphone_root.so")
-        if (!toolLink.exists() && nativeBin.isFile) {
-            runCatching {
-                Os.symlink(nativeBin.absolutePath, toolLink.absolutePath)
+        if (nativeBin.isFile) {
+            val currentTarget = runCatching { Os.readlink(toolLink.absolutePath) }.getOrNull()
+            if (currentTarget != nativeBin.absolutePath) {
+                runCatching {
+                    val tmpLink = File(localBinDir, "phone-root.tmp")
+                    runCatching { Os.remove(tmpLink.absolutePath) }
+                    Os.symlink(nativeBin.absolutePath, tmpLink.absolutePath)
+                    if (!tmpLink.renameTo(toolLink)) {
+                        runCatching { Os.remove(tmpLink.absolutePath) }
+                    }
+                }
             }
         }
 

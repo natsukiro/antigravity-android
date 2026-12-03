@@ -153,19 +153,27 @@ def update_build_gradle(bump_root: bool, min_version_code: int) -> None:
 
 def update_strings() -> None:
     p = ROOT / "app/src/main/res/values/strings.xml"
-    if not p.is_file():
-        return
-    text = read_text(p)
-    text = text.replace(
-        '<string name="antigravity_app_name">Antigravity</string>',
-        '<string name="antigravity_app_name">Antigravity Root</string>',
-    )
-    if 'name="phone_lab_title"' not in text:
+    if p.is_file():
+        text = read_text(p)
         text = text.replace(
-            "</resources>",
-            '    <string name="phone_lab_title">Atelier Android</string>\n</resources>',
+            '<string name="antigravity_app_name">Antigravity</string>',
+            '<string name="antigravity_app_name">Antigravity Root</string>',
         )
-    write_text(p, text)
+        if 'name="phone_lab_title"' not in text:
+            text = text.replace(
+                "</resources>",
+                '    <string name="phone_lab_title">Atelier Android</string>\n</resources>',
+            )
+        write_text(p, text)
+
+    theme_p = ROOT / "app/src/main/res/values/antigravity_theme.xml"
+    if theme_p.is_file():
+        theme_text = read_text(theme_p)
+        updated_theme = theme_text.replace(
+            '<string name="antigravity_app_name">Antigravity</string>',
+            '<string name="antigravity_app_name">Antigravity Root</string>',
+        )
+        write_text(theme_p, updated_theme)
 
 
 def main() -> None:
