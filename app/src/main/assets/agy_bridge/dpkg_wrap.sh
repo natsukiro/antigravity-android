@@ -1,9 +1,9 @@
-#!/data/data/com.agy.os/files/usr/bin/bash
+#!/data/data/com.agy.rt/files/usr/bin/bash
 set -euo pipefail
 umask 0022
 
-PREFIX="${PREFIX:-/data/data/com.agy.os/files/usr}"
-HOME_DIR="${HOME:-/data/data/com.agy.os/files/home}"
+PREFIX="${PREFIX:-/data/data/com.agy.rt/files/usr}"
+HOME_DIR="${HOME:-/data/data/com.agy.rt/files/home}"
 DPKG_BIN="$PREFIX/bin/dpkg"
 DPKG_REAL="$PREFIX/bin/dpkg.real"
 WRAP_PATH="$HOME_DIR/.agy_bridge/dpkg_wrap.sh"

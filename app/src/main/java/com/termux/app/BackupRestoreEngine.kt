@@ -54,7 +54,7 @@ object BackupRestoreEngine {
             val normalizedAbs = trimmed.replace('\\', '/')
             if (normalizedAbs.split('/').any { it == ".." }) return false
             return normalizedAbs.startsWith("/data/data/com.termux/files/") ||
-                normalizedAbs.startsWith("/data/data/com.agy.os/files/") ||
+                normalizedAbs.startsWith("/data/data/com.agy.rt/files/") ||
                 normalizedAbs.startsWith("/storage/") ||
                 normalizedAbs.startsWith("/sdcard/")
         }

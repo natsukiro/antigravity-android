@@ -17,7 +17,7 @@ import java.io.File
 
 /**
  * Service-scoped background controller owned by TermuxService so the local HTTP bridge
- * (127.0.0.1:4401) and kernel inotify FileObserver stay active even when AntigravityMainActivity
+ * (127.0.0.1:4411) and kernel inotify FileObserver stay active even when AntigravityMainActivity
  * is closed or destroyed.
  */
 object AntigravityBackgroundController {

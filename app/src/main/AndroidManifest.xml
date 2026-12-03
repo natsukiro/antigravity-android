@@ -51,6 +51,12 @@
         tools:targetApi="m">
 
         <activity
+            android:name=".app.PhoneLabActivity"
+            android:exported="true"
+            android:label="@string/phone_lab_title"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+
+        <activity
             android:name=".app.AntigravityMainActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|smallestScreenSize|uiMode|density"
             android:exported="true"

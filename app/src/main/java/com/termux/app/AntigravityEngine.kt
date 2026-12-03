@@ -67,7 +67,7 @@ data class PendingNotification(
 )
 
 object AntigravityEngine {
-    private const val DEFAULT_FILES_DIR = "/data/data/com.agy.os/files"
+    private const val DEFAULT_FILES_DIR = "/data/data/com.agy.rt/files"
     @Volatile
     var FILES_DIR: String = DEFAULT_FILES_DIR
         private set
@@ -92,8 +92,8 @@ object AntigravityEngine {
     val PENDING_OPEN_URL_FILE: String get() = "$BRIDGE_DIR/pending_open_url"
     val TOKEN_FILE: String get() = "$BRIDGE_DIR/bridge.token"
     val BASH_BIN: String get() = "$PREFIX_DIR/bin/bash"
-    const val HUB_PORT = 4400
-    const val BRIDGE_PORT = 4401
+    const val HUB_PORT = 4410
+    const val BRIDGE_PORT = 4411
     const val REMOTE_CONTROL_URL = "https://antigravity.google.com/"
     private val GOOGLE_AUTH_WEBVIEW_HOSTS = setOf(
         "accounts.google.com",
@@ -125,8 +125,8 @@ object AntigravityEngine {
     private var cachedBridgeToken: String? = null
     @Volatile
     private var cachedHubListening: Boolean = false
-    private val HUB_URL_REGEX = Regex("https?://(?:localhost|127\\.0\\.0\\.1):4400/#t=[A-Za-z0-9._-]+")
-    private val HUB_BASE_URL_REGEX = Regex("https?://(?:localhost|127\\.0\\.0\\.1):4400(?:/[^\\s\"'<>]*)?")
+    private val HUB_URL_REGEX = Regex("https?://(?:localhost|127\\.0\\.0\\.1):4410/#t=[A-Za-z0-9._-]+")
+    private val HUB_BASE_URL_REGEX = Regex("https?://(?:localhost|127\\.0\\.0\\.1):4410(?:/[^\\s\"'<>]*)?")
     private val OAUTH_URL_REGEX = Regex("https://accounts\\.google\\.com/[^\\s\"'<>]+")
     @Volatile
     var externalUrlHandlerActive: Boolean = false
@@ -353,6 +353,7 @@ object AntigravityEngine {
             }
 
             ensureDefaultPermissionPreset()
+            PhoneRootAssets.provision(context, File(HOME_DIR))
 
             val localBinDir = File("$HOME_DIR/.local/bin")
             if (!localBinDir.exists()) localBinDir.mkdirs()
@@ -645,7 +646,7 @@ object AntigravityEngine {
             val prefs = context?.getSharedPreferences(PREFS_ENGINE, Context.MODE_PRIVATE)
             val cachedEtag = prefs?.getString("release_etag", null)?.trim()
             val cachedJson = prefs?.getString("release_cached_json", null)?.trim()
-            conn = URL("https://api.github.com/repos/MasterPieceZez/antigravity-android/releases/latest")
+            conn = URL("https://api.github.com/repos/natsukiro/antigravity-android/releases/latest")
                 .openConnection() as HttpURLConnection
             conn.connectTimeout = 5000
             conn.readTimeout = 8000
@@ -751,7 +752,7 @@ object AntigravityEngine {
 
     fun parseHubUrlFromText(text: String): String? {
         return HUB_URL_REGEX.findAll(text).lastOrNull()?.value
-            ?.replace("127.0.0.1:4400", "localhost:4400")
+            ?.replace("127.0.0.1:4410", "localhost:4410")
     }
 
     fun readInstallLogTail(maxBytes: Int = 16384): String {
@@ -941,7 +942,7 @@ object AntigravityEngine {
             val head = readLogHead(32768)
             if (head.isNotEmpty()) HUB_BASE_URL_REGEX.findAll(head).lastOrNull()?.value else null
         }
-        return resolved?.replace("127.0.0.1:4400", "localhost:4400")
+        return resolved?.replace("127.0.0.1:4410", "localhost:4410")
     }
 
     fun consumePendingOpenUrl(): String? {
@@ -1302,7 +1303,7 @@ EOF
         }.getOrNull().orEmpty()
         val exeTarget = runCatching { Os.readlink("/proc/$pid/exe") }.getOrNull().orEmpty()
         if (cmdline.contains("bridge_server.py")) return true
-        if ((cmdline.contains("--hub") || cmdline.contains("hub-port=4400")) &&
+        if ((cmdline.contains("--hub") || cmdline.contains("hub-port=4410")) &&
             (cmdline.contains("agy") || exeTarget.endsWith("/agy") || exeTarget.contains("/.local/"))
         ) {
             return true
@@ -1340,7 +1341,7 @@ EOF
         val pkill = File("$PREFIX_DIR/bin/pkill")
         val env = buildTermuxEnv()
         if (pkill.isFile) {
-            for (pattern in listOf("agy.*--hub", "hub-port=4400", "bridge_server.py")) {
+            for (pattern in listOf("agy.*--hub", "hub-port=4410", "bridge_server.py")) {
                 runCatching {
                     val pb = ProcessBuilder(pkill.absolutePath, "-f", pattern)
                     pb.environment().putAll(env)
@@ -1365,7 +1366,7 @@ EOF
             }
             if (pkill.isFile) {
                 val env = buildTermuxEnv()
-                for (pattern in listOf("agy.*--hub", "hub-port=4400")) {
+                for (pattern in listOf("agy.*--hub", "hub-port=4410")) {
                     runCatching {
                         val pb = ProcessBuilder(pkill.absolutePath, "-9", "-f", pattern)
                         pb.environment().putAll(env)

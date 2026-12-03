@@ -313,6 +313,11 @@ class ControlCenterSheetController(
             callbacks.onPromptRestore(progressBar, statusText, dialog)
         }
 
+        view.findViewById<View>(R.id.sheet_btn_phone_lab)?.setOnClickListener {
+            dialog.dismiss()
+            activity.startActivity(Intent(activity, PhoneLabActivity::class.java))
+        }
+
         dialog.setOnShowListener {
             val bottomSheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
             if (bottomSheet != null) {

@@ -24,7 +24,7 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Lightweight pure-Kotlin HTTP bridge on 127.0.0.1:4401.
+ * Lightweight pure-Kotlin HTTP bridge on 127.0.0.1:4411.
  * Eliminates the ~30 MB idle Python bridge daemon while preserving
  * X-Bridge-Token auth, Origin checks, /health, /restart-agy, and /notify.
  */
@@ -217,7 +217,7 @@ class LocalBridgeServer(
                         try {
                             val newUrl = AntigravityEngine.restartHub(context)
                             if (newUrl != null) {
-                                val updateIntent = android.content.Intent("com.agy.os.ACTION_HUB_URL_UPDATED")
+                                val updateIntent = android.content.Intent("com.agy.rt.ACTION_HUB_URL_UPDATED")
                                     .setPackage(context.packageName)
                                     .putExtra("hub_url", newUrl)
                                 runCatching { context.sendBroadcast(updateIntent) }

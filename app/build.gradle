@@ -29,6 +29,10 @@ android {
         implementation "com.google.android.material:material:1.12.0"
         implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0"
         implementation "com.google.guava:guava:33.3.1-android"
+        implementation "com.android.tools.build:apksig:8.13.2"
+        implementation("org.smali:smali:2.5.2") {
+            exclude group: "com.google.guava"
+        }
         implementation "io.noties.markwon:core:$markwonVersion"
         implementation "io.noties.markwon:ext-strikethrough:$markwonVersion"
         implementation "io.noties.markwon:linkify:$markwonVersion"
@@ -41,17 +45,17 @@ android {
     }
 
     defaultConfig {
-        applicationId "com.agy.os"
+        applicationId "com.agy.rt"
         minSdkVersion project.properties.minSdkVersion.toInteger()
         targetSdkVersion project.properties.targetSdkVersion.toInteger()
-        versionCode 125
-        versionName "1.2.1-beta"
+        versionCode 128
+        versionName "1.2.1-beta-root.1"
 
         buildConfigField "String", "TERMUX_PACKAGE_VARIANT", "\"" + project.ext.packageVariant + "\""
         buildConfigField "boolean", "AGY_LITE_UPDATE", project.ext.liteUpdate.toString()
 
-        manifestPlaceholders.TERMUX_PACKAGE_NAME = "com.agy.os"
-        manifestPlaceholders.TERMUX_APP_NAME = "Antigravity"
+        manifestPlaceholders.TERMUX_PACKAGE_NAME = "com.agy.rt"
+        manifestPlaceholders.TERMUX_APP_NAME = "Antigravity Root"
 
         externalNativeBuild {
             ndkBuild {
@@ -192,9 +196,9 @@ def patchBootstrapZip(File origZip, File outZip) {
     if (outZip.exists() && outZip.lastModified() >= origZip.lastModified() && outZip.length() > 0) {
         return
     }
-    logger.quiet("Patching bootstrap " + origZip.name + " -> com.agy.os ...")
+    logger.quiet("Patching bootstrap " + origZip.name + " -> com.agy.rt ...")
     byte[] oldBytes = "com.termux".getBytes("US-ASCII")
-    byte[] newBytes = "com.agy.os".getBytes("US-ASCII")
+    byte[] newBytes = "com.agy.rt".getBytes("US-ASCII")
     def tmpZip = new File(outZip.parentFile, outZip.name + ".tmp")
     def zis = new java.util.zip.ZipInputStream(new BufferedInputStream(new FileInputStream(origZip)))
     def zos = new java.util.zip.ZipOutputStream(new BufferedOutputStream(new FileOutputStream(tmpZip)))
@@ -311,27 +315,43 @@ task buildAgyPatchNative() {
             "x86_64": "x86_64-linux-android24-clang"
         ]
         abis.each { abi, clangName ->
+            def cc = new File(binDir, org.gradle.internal.os.OperatingSystem.current().isWindows() ? "${clangName}.cmd" : clangName)
             def prebuilt = file("src/main/jniLibs/${abi}/libagy_patch.so")
             def outDir = new File(buildDir, "generated/agyJniLibs/${abi}")
             def outFile = new File(outDir, "libagy_patch.so")
             if (prebuilt.exists()) {
                 if (outFile.exists()) outFile.delete()
-                return
+            } else if (cc.exists() && (!outFile.exists() || outFile.lastModified() < patchSrc.lastModified())) {
+                outDir.mkdirs()
+                def proc = new ProcessBuilder(
+                    cc.absolutePath, "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    "-fPIE", "-pie", patchSrc.absolutePath, "-o", outFile.absolutePath
+                ).inheritIO().start()
+                if (proc.waitFor() != 0) {
+                    throw new GradleException("Failed to compile libagy_patch.so for ${abi}")
+                }
+                if (stripBin.exists()) {
+                    new ProcessBuilder(stripBin.absolutePath, outFile.absolutePath).inheritIO().start().waitFor()
+                }
             }
-            def cc = new File(binDir, org.gradle.internal.os.OperatingSystem.current().isWindows() ? "${clangName}.cmd" : clangName)
-            if (!cc.exists()) return
-            if (outFile.exists() && outFile.lastModified() >= patchSrc.lastModified()) return
-            outDir.mkdirs()
-            def proc = new ProcessBuilder(
-                cc.absolutePath, "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                "-fPIE", "-pie", patchSrc.absolutePath, "-o", outFile.absolutePath
-            ).inheritIO().start()
-            if (proc.waitFor() != 0) {
-                throw new GradleException("Failed to compile libagy_patch.so for ${abi}")
-            }
-            if (stripBin.exists()) {
-                def stripProc = new ProcessBuilder(stripBin.absolutePath, outFile.absolutePath).inheritIO().start()
-                stripProc.waitFor()
+
+            def rootSrc = file("../tools/phone_root.c")
+            def rootPrebuilt = file("src/main/jniLibs/${abi}/libphone_root.so")
+            def rootOutFile = new File(outDir, "libphone_root.so")
+            if (rootPrebuilt.exists()) {
+                if (rootOutFile.exists()) rootOutFile.delete()
+            } else if (rootSrc.exists() && cc.exists() && (!rootOutFile.exists() || rootOutFile.lastModified() < rootSrc.lastModified())) {
+                outDir.mkdirs()
+                def proc = new ProcessBuilder(
+                    cc.absolutePath, "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    "-fPIE", "-pie", rootSrc.absolutePath, "-o", rootOutFile.absolutePath
+                ).inheritIO().start()
+                if (proc.waitFor() != 0) {
+                    throw new GradleException("Failed to compile libphone_root.so for ${abi}")
+                }
+                if (stripBin.exists()) {
+                    new ProcessBuilder(stripBin.absolutePath, rootOutFile.absolutePath).inheritIO().start().waitFor()
+                }
             }
         }
     }

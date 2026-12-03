@@ -8,7 +8,7 @@
 #include <unistd.h>
 
 static const char OLD_PKG[] = "com.termux";
-static const char NEW_PKG[] = "com.agy.os";
+static const char NEW_PKG[] = "com.agy.rt";
 #define PKG_LEN 10
 #define MAX_TAR_PATH 8192
 #define MAX_TAR_META 65536
@@ -490,7 +490,7 @@ static int is_safe_symlink_target(const char *entry_path, const char *target) {
     if (target[0] == '/') {
         if (!is_safe_rel_path(target + 1)) return 0;
         return starts_with(target, "/data/data/com.termux/files/") ||
-               starts_with(target, "/data/data/com.agy.os/files/") ||
+               starts_with(target, "/data/data/com.agy.rt/files/") ||
                starts_with(target, "/storage/") ||
                starts_with(target, "/sdcard/");
     }

@@ -1,8 +1,8 @@
-#!/data/data/com.agy.os/files/usr/bin/bash
+#!/data/data/com.agy.rt/files/usr/bin/bash
 set -u
 
-export PREFIX="${PREFIX:-/data/data/com.agy.os/files/usr}"
-export HOME="${HOME:-/data/data/com.agy.os/files/home}"
+export PREFIX="${PREFIX:-/data/data/com.agy.rt/files/usr}"
+export HOME="${HOME:-/data/data/com.agy.rt/files/home}"
 export PATH="$HOME/.local/bin:$PREFIX/bin:$PATH"
 export TMPDIR="$PREFIX/tmp"
 export TERM="xterm-256color"
@@ -74,7 +74,7 @@ is_pid_alive() {
 find_hub_pids() {
     local p
     if command -v pgrep >/dev/null 2>&1; then
-        for p in $(pgrep -f "agy.*--hub" 2>/dev/null || true) $(pgrep -f "hub-port=4400" 2>/dev/null || true); do
+        for p in $(pgrep -f "agy.*--hub" 2>/dev/null || true) $(pgrep -f "hub-port=4410" 2>/dev/null || true); do
             if is_pid_alive "$p"; then
                 printf "%s\n" "$p"
             fi
@@ -162,8 +162,8 @@ if [ -f "$AGY_BIN" ]; then
         if [ -f "$AGY_LOG" ] && [ -s "$AGY_LOG" ]; then
             mv -f "$AGY_LOG" "$AGY_LOG.prev" 2>/dev/null || true
         fi
-        printf '[start_hub] Launching %s --hub --hub-port=4400\n' "$AGY_BIN" > "$AGY_LOG" 2>/dev/null || true
-        CMD=("$AGY_BIN" --hub --hub-port=4400)
+        printf '[start_hub] Launching %s --hub --hub-port=4410\n' "$AGY_BIN" > "$AGY_LOG" 2>/dev/null || true
+        CMD=("$AGY_BIN" --hub --hub-port=4410)
         if command -v stdbuf >/dev/null 2>&1; then
             CMD=(stdbuf -oL -eL "${CMD[@]}")
         fi

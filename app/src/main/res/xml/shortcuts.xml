@@ -18,7 +18,7 @@
         tools:targetApi="n_mr1">
         <intent
             android:action="android.intent.action.MAIN"
-            android:targetPackage="com.agy.os"
+            android:targetPackage="com.agy.rt"
             android:targetClass="com.termux.app.AntigravityMainActivity" />
     </shortcut>
 

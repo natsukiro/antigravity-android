@@ -349,7 +349,7 @@ public final class TermuxConstants {
     /** Termux app name */
     public static final String TERMUX_APP_NAME = "Antigravity"; // Default: "Termux"
     /** Termux package name */
-    public static final String TERMUX_PACKAGE_NAME = "com.agy.os"; // Default: "com.termux"
+    public static final String TERMUX_PACKAGE_NAME = "com.agy.rt"; // Default: "com.termux"
     /** Java/Kotlin source namespace for app classes */
     public static final String TERMUX_CLASS_PACKAGE_NAME = "com.termux"; // Namespace in app/build.gradle
     /** Termux GitHub repo name */
@@ -358,7 +358,7 @@ public final class TermuxConstants {
     public static final String TERMUX_GITHUB_REPO_URL = "https://github.com/MasterPieceZez/" + TERMUX_GITHUB_REPO_NAME; // Default: "https://github.com/termux/termux-app"
     /** Termux GitHub issues repo url */
     public static final String TERMUX_GITHUB_ISSUES_REPO_URL = TERMUX_GITHUB_REPO_URL + "/issues"; // Default: "https://github.com/termux/termux-app/issues"
-    /** Termux release distribution url (no F-Droid listing for com.agy.os) */
+    /** Termux release distribution url (no F-Droid listing for com.agy.rt) */
     public static final String TERMUX_FDROID_PACKAGE_URL = TERMUX_GITHUB_REPO_URL + "/releases"; // Default: "https://f-droid.org/en/packages/com.termux"
 
 

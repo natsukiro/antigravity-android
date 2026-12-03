@@ -17,7 +17,7 @@ import java.util.Locale
 
 object InAppUpdater {
 
-    private const val ALLOWED_RELEASE_PATH_PREFIX = "/MasterPieceZez/antigravity-android/releases/download/"
+    private const val ALLOWED_RELEASE_PATH_PREFIX = "/natsukiro/antigravity-android/releases/download/"
     private val SHA256_LINE_REGEX = Regex("^([0-9a-fA-F]{64})\\s+\\*?(.+)$")
 
     fun isAllowedUpdateUrl(url: String?): Boolean {

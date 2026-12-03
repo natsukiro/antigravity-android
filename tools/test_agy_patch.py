@@ -57,7 +57,7 @@ def main() -> int:
     payload = b"A" * 65530 + b"/data/data/com.termux/files/usr" + b"Z" * 100
     res = run_patcher(bin_path, ["--bytes"], payload)
     assert res.returncode == 0, res.stderr
-    assert res.stdout == payload.replace(b"com.termux", b"com.agy.os")
+    assert res.stdout == payload.replace(b"com.termux", b"com.agy.rt")
 
     # 2. --file atomic patch preserving mode & skipping symlinks
     with tempfile.TemporaryDirectory() as tmp:
@@ -68,7 +68,7 @@ def main() -> int:
         res = run_patcher(bin_path, ["--file", target])
         assert res.returncode == 0, res.stderr
         with open(target, "rb") as f:
-            assert f.read() == b"#!/data/data/com.agy.os/files/usr/bin/bash\n"
+            assert f.read() == b"#!/data/data/com.agy.rt/files/usr/bin/bash\n"
         assert stat.S_IMODE(os.stat(target).st_mode) == 0o755
 
         outside = os.path.join(tmp, "outside.txt")
@@ -94,10 +94,10 @@ def main() -> int:
     res = run_patcher(bin_path, ["--tar"], tar_buf.getvalue())
     assert res.returncode == 0, res.stderr
     out_tf = tarfile.open(fileobj=io.BytesIO(res.stdout), mode="r:")
-    assert out_tf.extractfile("usr/bin/hello.sh").read() == b"#!/data/data/com.agy.os/files/usr/bin/sh\n"
+    assert out_tf.extractfile("usr/bin/hello.sh").read() == b"#!/data/data/com.agy.rt/files/usr/bin/sh\n"
     assert out_tf.extractfile("usr/share/doc/readme.gz").read() == gz_payload
     assert out_tf.extractfile("usr/share/icon.bin").read() == png_payload
-    assert out_tf.extractfile("./home/.bashrc").read() == b"export PREFIX=/data/data/com.agy.os/files/usr\n"
+    assert out_tf.extractfile("./home/.bashrc").read() == b"export PREFIX=/data/data/com.agy.rt/files/usr\n"
     assert out_tf.extractfile("./home/projects/notes.txt").read() == b"Reference to com.termux should stay intact\n"
 
     # 3b. --tar preserves PAX long-path compressed files
@@ -130,7 +130,7 @@ def main() -> int:
         make_raw_ustar_header(b"usr/evil", typeflag=b"1", linkname=b"/etc/passwd") + b"\0" * 1024,
         make_raw_ustar_header(b"usr/evil", typeflag=b"1", linkname=b"../secret") + b"\0" * 1024,
         make_raw_ustar_header(b"usr/evil", typeflag=b"2", linkname=b"/storage/../../etc/passwd") + b"\0" * 1024,
-        make_raw_ustar_header(b"usr/evil", typeflag=b"2", linkname=b"/data/data/com.agy.os/../shared_prefs/p") + b"\0" * 1024,
+        make_raw_ustar_header(b"usr/evil", typeflag=b"2", linkname=b"/data/data/com.agy.rt/../shared_prefs/p") + b"\0" * 1024,
         make_raw_ustar_header(b"a/", typeflag=b"2", linkname=b"../etc/passwd") + b"\0" * 1024,
         make_raw_ustar_header(b"a/.", typeflag=b"2", linkname=b"../etc/passwd") + b"\0" * 1024,
         make_raw_ustar_header(b"usr/pax", typeflag=b"x", size=44) + b"99999999999999999999999999999999999 path=ok\n".ljust(512, b"\0") + b"\0" * 1024,

@@ -41,11 +41,11 @@ class AntigravityCoreTest {
     fun parseHubUrlFromText_extractsLatestAndNormalizesLoopback() {
         val log = """
             Starting Antigravity Hub...
-            Listening on http://127.0.0.1:4400/#t=oldtoken123
-            Restarted: http://127.0.0.1:4400/#t=fresh_token-456
+            Listening on http://127.0.0.1:4410/#t=oldtoken123
+            Restarted: http://127.0.0.1:4410/#t=fresh_token-456
         """.trimIndent()
         assertEquals(
-            "http://localhost:4400/#t=fresh_token-456",
+            "http://localhost:4410/#t=fresh_token-456",
             AntigravityEngine.parseHubUrlFromText(log)
         )
         assertNull(AntigravityEngine.parseHubUrlFromText("no hub url here"))
@@ -64,9 +64,9 @@ class AntigravityCoreTest {
     @Test
     fun localBridgeServer_enforcesLoopbackOriginAndConstantTimeToken() {
         assertTrue(LocalBridgeServer.isAllowedOrigin(null))
-        assertTrue(LocalBridgeServer.isAllowedOrigin("http://localhost:4400"))
-        assertTrue(LocalBridgeServer.isAllowedOrigin("http://127.0.0.1:4400"))
-        assertTrue(LocalBridgeServer.isAllowedOrigin("http://localhost:4401"))
+        assertTrue(LocalBridgeServer.isAllowedOrigin("http://localhost:4410"))
+        assertTrue(LocalBridgeServer.isAllowedOrigin("http://127.0.0.1:4410"))
+        assertTrue(LocalBridgeServer.isAllowedOrigin("http://localhost:4411"))
         assertFalse(LocalBridgeServer.isAllowedOrigin("http://localhost:9999"))
         assertFalse(LocalBridgeServer.isAllowedOrigin("file://localhost/etc/passwd"))
         assertFalse(LocalBridgeServer.isAllowedOrigin("https://evil.example.com"))
@@ -74,10 +74,10 @@ class AntigravityCoreTest {
 
         assertFalse(LocalBridgeServer.isAllowedHost(null))
         assertFalse(LocalBridgeServer.isAllowedHost(""))
-        assertTrue(LocalBridgeServer.isAllowedHost("127.0.0.1:4401"))
-        assertTrue(LocalBridgeServer.isAllowedHost("localhost:4401"))
+        assertTrue(LocalBridgeServer.isAllowedHost("127.0.0.1:4411"))
+        assertTrue(LocalBridgeServer.isAllowedHost("localhost:4411"))
         assertTrue(LocalBridgeServer.isAllowedHost("localhost"))
-        assertFalse(LocalBridgeServer.isAllowedHost("evil.example.com:4401"))
+        assertFalse(LocalBridgeServer.isAllowedHost("evil.example.com:4411"))
         assertFalse(LocalBridgeServer.isAllowedHost("127.0.0.1:8080"))
 
         assertTrue(LocalBridgeServer.isValidToken("secret-token-123", "secret-token-123"))
@@ -105,21 +105,21 @@ class AntigravityCoreTest {
         assertFalse(BackupRestoreEngine.isSafeArchiveLinkTarget("./usr/evil", "../../etc/passwd"))
         assertFalse(BackupRestoreEngine.isSafeArchiveLinkTarget("./usr/evil", "/etc/passwd"))
         assertFalse(BackupRestoreEngine.isSafeArchiveLinkTarget("./usr/evil", "/storage/../../etc/passwd"))
-        assertFalse(BackupRestoreEngine.isSafeArchiveLinkTarget("./usr/evil", "/data/data/com.agy.os/../shared_prefs/p"))
+        assertFalse(BackupRestoreEngine.isSafeArchiveLinkTarget("./usr/evil", "/data/data/com.agy.rt/../shared_prefs/p"))
         assertFalse(BackupRestoreEngine.isSafeArchiveLinkTarget("./usr/evil", "../secret", isHardLink = true))
-        assertFalse(BackupRestoreEngine.isSafeArchiveLinkTarget("./usr/evil", "/data/data/com.agy.os/files/usr/bin/sh", isHardLink = true))
+        assertFalse(BackupRestoreEngine.isSafeArchiveLinkTarget("./usr/evil", "/data/data/com.agy.rt/files/usr/bin/sh", isHardLink = true))
         assertFalse(BackupRestoreEngine.isSafeArchiveLinkTarget("a/", "../etc/passwd"))
         assertFalse(BackupRestoreEngine.isSafeArchiveLinkTarget("a/.", "../etc/passwd"))
     }
 
     @Test
     fun trustedHubUri_requiresLoopbackAndHubPort() {
-        assertTrue(AntigravityFileHelper.isTrustedHubUri("http://localhost:4400/#t=abc"))
-        assertTrue(AntigravityFileHelper.isTrustedHubUri("http://127.0.0.1:4400/"))
+        assertTrue(AntigravityFileHelper.isTrustedHubUri("http://localhost:4410/#t=abc"))
+        assertTrue(AntigravityFileHelper.isTrustedHubUri("http://127.0.0.1:4410/"))
         assertFalse(AntigravityFileHelper.isTrustedHubUri("http://localhost:3000/"))
         assertFalse(AntigravityFileHelper.isTrustedHubUri("http://127.0.0.1:8080/"))
-        assertFalse(AntigravityFileHelper.isTrustedHubUri("file://localhost:4400/etc/passwd"))
-        assertFalse(AntigravityFileHelper.isTrustedHubUri("https://evil.example.com:4400/"))
+        assertFalse(AntigravityFileHelper.isTrustedHubUri("file://localhost:4410/etc/passwd"))
+        assertFalse(AntigravityFileHelper.isTrustedHubUri("https://evil.example.com:4410/"))
     }
 
     @Test
@@ -360,17 +360,17 @@ class AntigravityCoreTest {
         assertFalse(vm.tryBeginBoot())
         assertFalse(vm.tryBeginReconnect())
 
-        vm.finishBoot("http://localhost:4400/#t=abc")
-        assertEquals(HubPhase.Running("http://localhost:4400/#t=abc"), vm.currentState.phase)
+        vm.finishBoot("http://localhost:4410/#t=abc")
+        assertEquals(HubPhase.Running("http://localhost:4410/#t=abc"), vm.currentState.phase)
         assertTrue(vm.tryBeginReconnect())
         assertFalse(vm.tryBeginReconnect())
-        vm.finishReconnect("http://localhost:4400/#t=def")
-        assertEquals("http://localhost:4400/#t=def", vm.currentState.currentHubUrl)
+        vm.finishReconnect("http://localhost:4410/#t=def")
+        assertEquals("http://localhost:4410/#t=def", vm.currentState.currentHubUrl)
 
         assertTrue(vm.tryBeginQuotaFailover(nowMs = 20_000L))
         assertFalse(vm.tryBeginAccountSwitch())
         assertFalse(vm.tryBeginQuotaFailover(nowMs = 25_000L))
-        vm.finishAccountSwitch("http://localhost:4400/#t=ghi")
+        vm.finishAccountSwitch("http://localhost:4410/#t=ghi")
         assertFalse(vm.currentState.isSwitchingAccount)
         assertFalse(vm.tryBeginQuotaFailover(nowMs = 25_000L))
         assertTrue(vm.tryBeginQuotaFailover(nowMs = 40_000L))
@@ -441,17 +441,17 @@ class AntigravityCoreTest {
     fun inAppUpdater_pinsRepositoryReleaseUrlsAndRedirectHosts() {
         assertTrue(
             InAppUpdater.isAllowedUpdateUrl(
-                "https://github.com/MasterPieceZez/antigravity-android/releases/download/v1.1.2/AntigravityUpdate-v1.1.2-universal-lite.apk"
+                "https://github.com/natsukiro/antigravity-android/releases/download/v1.1.2/AntigravityUpdate-v1.1.2-universal-lite.apk"
             )
         )
         assertTrue(
             InAppUpdater.isAllowedUpdateUrl(
-                "https://github.com/MasterPieceZez/antigravity-android/releases/download/v1.1.2/SHA256SUMS.txt"
+                "https://github.com/natsukiro/antigravity-android/releases/download/v1.1.2/SHA256SUMS.txt"
             )
         )
         assertFalse(InAppUpdater.isAllowedUpdateUrl("https://github.com/otheruser/evil/releases/download/v1/app.apk"))
-        assertFalse(InAppUpdater.isAllowedUpdateUrl("https://github.com/MasterPieceZez/antigravity-android/releases/download/../evil.apk"))
-        assertFalse(InAppUpdater.isAllowedUpdateUrl("http://github.com/MasterPieceZez/antigravity-android/releases/download/v1.1.2/app.apk"))
+        assertFalse(InAppUpdater.isAllowedUpdateUrl("https://github.com/natsukiro/antigravity-android/releases/download/../evil.apk"))
+        assertFalse(InAppUpdater.isAllowedUpdateUrl("http://github.com/natsukiro/antigravity-android/releases/download/v1.1.2/app.apk"))
         assertFalse(InAppUpdater.isAllowedUpdateUrl("https://objects.githubusercontent.com/some/blob"))
 
         assertTrue(InAppUpdater.isAllowedRedirectUrl("https://objects.githubusercontent.com/github-production-release-asset/123"))

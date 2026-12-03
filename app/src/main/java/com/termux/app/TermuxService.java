@@ -233,7 +233,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         mWantsToStop = true;
         AntigravityBackgroundController.stop();
         killAllTermuxExecutionCommands();
-        sendBroadcast(new Intent("com.agy.os.ACTION_SERVICE_STOPPED").setPackage(getPackageName()));
+        sendBroadcast(new Intent("com.agy.rt.ACTION_SERVICE_STOPPED").setPackage(getPackageName()));
         new Thread(() -> {
             AntigravityEngine.stopBackgroundProcesses();
             mHandler.post(this::requestStopService);

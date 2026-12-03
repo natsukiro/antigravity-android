@@ -1,4 +1,4 @@
-#!/data/data/com.agy.os/files/usr/bin/bash
+#!/data/data/com.agy.rt/files/usr/bin/bash
 set -u
 
 URL="${1:-}"
@@ -6,7 +6,7 @@ if [ -z "$URL" ]; then
     exit 0
 fi
 
-HOME_DIR="${HOME:-/data/data/com.agy.os/files/home}"
+HOME_DIR="${HOME:-/data/data/com.agy.rt/files/home}"
 BRIDGE_DIR="$HOME_DIR/.agy_bridge"
 mkdir -p "$BRIDGE_DIR"
 

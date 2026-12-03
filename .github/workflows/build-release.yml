@@ -6,6 +6,13 @@ on:
     tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      target_ref:
+        description: 'Git ref (branch or tag) to checkout and release'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -16,6 +23,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_ref || github.ref }}
 
       - name: Validate shell scripts & test agy_patch.c
         run: |
@@ -24,6 +33,9 @@ jobs:
           bash -n app/src/main/assets/agy_bridge/xdg-open
           gcc -O2 -std=c11 -Wall -Wextra -Werror tools/agy_patch.c -o /tmp/agy_patch_host
           python3 tools/test_agy_patch.py /tmp/agy_patch_host
+          if [ -f tools/phone_root.c ]; then
+            gcc -O2 -std=c11 -Wall -Wextra -Werror tools/phone_root.c -o /tmp/phone_root_host
+          fi
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -57,6 +69,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_ref || github.ref }}
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -72,12 +86,12 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Cache native tools (libzstd_cli.so & libagy_patch.so)
+      - name: Cache native tools (libzstd_cli.so, libagy_patch.so, libphone_root.so)
         id: cache-native
         uses: actions/cache@v4
         with:
           path: app/src/main/jniLibs
-          key: native-tools-zstd1.5.7-${{ hashFiles('tools/agy_patch.c', '.github/workflows/build-release.yml') }}
+          key: native-tools-zstd1.5.7-${{ hashFiles('tools/agy_patch.c', 'tools/phone_root.c', '.github/workflows/build-release.yml') }}
 
       - name: Cross-compile libzstd_cli.so and libagy_patch.so (64-bit ABIs)
         if: steps.cache-native.outputs.cache-hit != 'true'
@@ -118,6 +132,22 @@ jobs:
           build_patcher "arm64-v8a" "$NDK_BIN/aarch64-linux-android24-clang"
           build_patcher "x86_64" "$NDK_BIN/x86_64-linux-android24-clang"
 
+          build_phone_root() {
+            local abi="$1"
+            local cc="$2"
+            if [ ! -f "$GITHUB_WORKSPACE/tools/phone_root.c" ]; then
+              return 0
+            fi
+            "$cc" -O2 -std=c11 -Wall -Wextra -Werror -fPIE -pie \
+              "$GITHUB_WORKSPACE/tools/phone_root.c" \
+              -o "/tmp/libphone_root_${abi}.so"
+            "$STRIP" "/tmp/libphone_root_${abi}.so"
+            cp "/tmp/libphone_root_${abi}.so" "$GITHUB_WORKSPACE/app/src/main/jniLibs/${abi}/libphone_root.so"
+          }
+
+          build_phone_root "arm64-v8a" "$NDK_BIN/aarch64-linux-android24-clang"
+          build_phone_root "x86_64" "$NDK_BIN/x86_64-linux-android24-clang"
+
       - name: Cache Termux bootstraps
         if: matrix.lite == 'false'
         id: cache-bootstrap
@@ -144,7 +174,7 @@ jobs:
           if [ -n "$AGY_KEYSTORE_BASE64" ]; then
             echo "$AGY_KEYSTORE_BASE64" | base64 -d > /tmp/release.jks
             echo "AGY_KEYSTORE_PATH=/tmp/release.jks" >> "$GITHUB_ENV"
-          elif [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+          elif [[ "${{ inputs.target_ref || github.ref }}" == refs/tags/v* ]]; then
             echo "::error::AGY_KEYSTORE_BASE64 secret is required for tagged releases to preserve in-place update signatures."
             exit 1
           elif [ ! -f app/testkey_untrusted.jks ]; then
@@ -194,6 +224,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_ref || github.ref }}
 
       - name: Download built APKs
         uses: actions/download-artifact@v4
@@ -215,11 +247,12 @@ jobs:
           path: dist/*
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(inputs.target_ref || github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EFFECTIVE_REF: ${{ inputs.target_ref || github.ref }}
         run: |
-          TAG="${GITHUB_REF#refs/tags/}"
+          TAG="${EFFECTIVE_REF#refs/tags/}"
           EXPECTED_VER="${TAG#v}"
           if ! ls dist/AntigravityUpdate-v"${EXPECTED_VER}"-*-lite.apk >/dev/null 2>&1; then
             echo "::error::Tag ${TAG} does not match built APK versionName in app/build.gradle"
@@ -228,12 +261,12 @@ jobs:
           cd dist
           PRERELEASE_FLAG=""
           TITLE="$TAG"
-          if [[ "$EXPECTED_VER" == *-* ]]; then
+          if [[ "$EXPECTED_VER" == *alpha* || "$EXPECTED_VER" == *beta* || "$EXPECTED_VER" == *rc* ]]; then
             PRERELEASE_FLAG="--prerelease"
             TITLE="$TAG (Early Beta — Super Unstable)"
           fi
           : > release_notes.md
-          if [[ "$EXPECTED_VER" == *-* ]]; then
+          if [ -n "$PRERELEASE_FLAG" ]; then
             cat >> release_notes.md <<'EOF'
           > [!WARNING]
           > **EARLY BETA — SUPER UNSTABLE (`__TAG__`):** This stealth pre-release build is experimental and may contain bugs or breaking issues. Use for early testing only and create a Full Backup in Control Center before updating.
@@ -241,9 +274,9 @@ jobs:
           EOF
           fi
           cat >> release_notes.md <<'EOF'
-          ## Antigravity for Android (__TAG__)
+          ## Antigravity Root for Android (__TAG__)
 
-          Standalone 64-bit Android build for Google Antigravity (`arm64-v8a`, `x86_64`, and `universal`).
+          Standalone 64-bit Android build (`com.agy.rt`) synced from `MasterPieceZez/antigravity-android` with `PhoneRoot` (`arm64-v8a`, `x86_64`, and `universal`).
 
           - **Fresh install:** `AntigravityStandalone-__TAG__-arm64-v8a.apk` (recommended for most devices), `x86_64`, or `universal`.
           - **In-place update (already installed):** `AntigravityUpdate-__TAG__-universal-lite.apk` (keeps your existing environment intact).

@@ -1,0 +1,129 @@
+name: Sync Upstream & Build Root APK
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      create_release_tag:
+        description: 'Force creating/pushing a -root release tag even if upstream has no new tag'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.sync.outputs.should_build }}
+      target_ref: ${{ steps.sync.outputs.target_ref }}
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sync with MasterPieceZez/antigravity-android
+        id: sync
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE_TAG: ${{ github.event.inputs.create_release_tag || 'false' }}
+          HAS_KEYSTORE: ${{ secrets.AGY_KEYSTORE_BASE64 != '' }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream https://github.com/MasterPieceZez/antigravity-android.git 2>/dev/null || \
+            git remote set-url upstream https://github.com/MasterPieceZez/antigravity-android.git
+          git fetch upstream main --tags
+
+          BASE_COMMIT=$(git rev-parse HEAD)
+          UPSTREAM_HEAD=$(git rev-parse upstream/main)
+
+          NEW_COMMITS=false
+          if ! git merge-base --is-ancestor "$UPSTREAM_HEAD" HEAD; then
+            NEW_COMMITS=true
+          fi
+
+          # Latest upstream release tag (sorted by version)
+          UPSTREAM_TAG=$(git tag -l 'v*' --merged upstream/main --sort=-v:refname | head -n 1 || true)
+          echo "Upstream HEAD: $UPSTREAM_HEAD (new=$NEW_COMMITS), latest upstream tag: ${UPSTREAM_TAG:-none}"
+
+          NEED_NEW_TAG=false
+          if [ "$FORCE_TAG" = "true" ]; then
+            NEED_NEW_TAG=true
+          elif [ -n "$UPSTREAM_TAG" ]; then
+            # Check if we already have a -root tag matching this upstream tag
+            if ! git tag -l "${UPSTREAM_TAG}-root.*" | grep -q .; then
+              NEED_NEW_TAG=true
+            fi
+          fi
+
+          if [ "$NEW_COMMITS" = "false" ] && [ "$NEED_NEW_TAG" = "false" ]; then
+            echo "Already up to date with upstream."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$NEW_COMMITS" = "true" ]; then
+            if ! git merge upstream/main --no-edit; then
+              CONFLICTS=$(git diff --name-only --diff-filter=U || true)
+              git merge --abort || true
+              BODY=$(printf "Automatic sync with \`MasterPieceZez/antigravity-android\` (\`%s\`) encountered merge conflicts:\n\n\`\`\`\n%s\n\`\`\`\n\nResolve locally and push to \`main\`." "$UPSTREAM_HEAD" "$CONFLICTS")
+              gh issue create \
+                --repo "${GITHUB_REPOSITORY}" \
+                --title "Upstream sync conflict (${UPSTREAM_HEAD:0:7})" \
+                --body "$BODY" || true
+              echo "should_build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          # Always re-apply com.agy.rt branding/ports/versioning on top of merged upstream
+          if [ "$NEED_NEW_TAG" = "true" ] && [ "$FORCE_TAG" = "true" ] && [ "$NEW_COMMITS" = "false" ]; then
+            python3 tools/apply_root_branding.py --fork "${GITHUB_REPOSITORY}" --bump-root
+          else
+            python3 tools/apply_root_branding.py --fork "${GITHUB_REPOSITORY}"
+          fi
+
+          if [ -n "$(git status --porcelain)" ]; then
+            git add -A
+            git commit -m "chore(root): apply com.agy.rt branding after upstream sync"
+          fi
+
+          HEAD_CHANGED=false
+          if [ "$(git rev-parse HEAD)" != "$BASE_COMMIT" ]; then
+            HEAD_CHANGED=true
+            git push origin HEAD:main
+          fi
+
+          TARGET_REF="refs/heads/main"
+          if [ "$NEED_NEW_TAG" = "true" ] && [ "$HAS_KEYSTORE" = "true" ]; then
+            VER_NAME=$(grep -m 1 -E '^\s*versionName\s+"[^"]+"' app/build.gradle | sed -E 's/.*"([^"]+)".*/\1/')
+            NEW_TAG="v${VER_NAME}"
+            if ! git rev-parse "$NEW_TAG" >/dev/null 2>&1; then
+              git tag "$NEW_TAG"
+              git push origin "$NEW_TAG"
+              TARGET_REF="refs/tags/${NEW_TAG}"
+            fi
+          fi
+
+          if [ "$HEAD_CHANGED" = "true" ] || [[ "$TARGET_REF" == refs/tags/* ]]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "target_ref=$TARGET_REF" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-and-release:
+    needs: sync
+    if: needs.sync.outputs.should_build == 'true'
+    uses: ./.github/workflows/build-release.yml
+    with:
+      target_ref: ${{ needs.sync.outputs.target_ref }}
+    secrets: inherit

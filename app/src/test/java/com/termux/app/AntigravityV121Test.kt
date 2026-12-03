@@ -50,8 +50,8 @@ class AntigravityV121Test {
 
     @Test
     fun isTrustedHubUri_keepsLocalhostDefaultTrusted() {
-        assertTrue(AntigravityFileHelper.isTrustedHubUri("http://localhost:4400/#t=abc"))
-        assertTrue(AntigravityFileHelper.isTrustedHubUri("http://127.0.0.1:4400/"))
+        assertTrue(AntigravityFileHelper.isTrustedHubUri("http://localhost:4410/#t=abc"))
+        assertTrue(AntigravityFileHelper.isTrustedHubUri("http://127.0.0.1:4410/"))
         assertFalse(AntigravityFileHelper.isTrustedHubUri("https://evil.example.com/"))
     }
 

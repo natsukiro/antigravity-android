@@ -137,6 +137,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     private var isServiceBound = false
     private var pendingTerminalRestore = false
     private val accountManager = AntigravityAccountManager(cipher = AndroidKeystoreCredentialCipher())
+    private val phoneRoot by lazy { PhoneRootBroker(this) }
     @Volatile
     private var isHubRestartInFlight = false
     private var lastRegionPromptAt = 0L
@@ -319,8 +320,8 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             applyCpuWakeLock(true)
         }
 
-        val serviceStopFilter = IntentFilter("com.agy.os.ACTION_SERVICE_STOPPED")
-        val hubUpdateFilter = IntentFilter("com.agy.os.ACTION_HUB_URL_UPDATED")
+        val serviceStopFilter = IntentFilter("com.agy.rt.ACTION_SERVICE_STOPPED")
+        val hubUpdateFilter = IntentFilter("com.agy.rt.ACTION_HUB_URL_UPDATED")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(serviceStoppedReceiver, serviceStopFilter, Context.RECEIVER_NOT_EXPORTED)
             registerReceiver(hubUrlUpdatedReceiver, hubUpdateFilter, Context.RECEIVER_NOT_EXPORTED)
@@ -1595,6 +1596,9 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         findViewById<View>(R.id.btn_onboarding_terminal).setOnClickListener {
             showTerminalView()
         }
+        findViewById<View>(R.id.btn_onboarding_phone_lab)?.setOnClickListener {
+            startActivity(Intent(this, PhoneLabActivity::class.java))
+        }
         btnSplashRetry.setOnClickListener {
             bootAntigravityHub()
         }
@@ -1691,6 +1695,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
     override fun onResume() {
         super.onResume()
+        phoneRoot.resume()
         val backgroundMs = if (lastPausedAtMs > 0L) (System.currentTimeMillis() - lastPausedAtMs).coerceAtLeast(0L) else 0L
         lastPausedAtMs = 0L
         isActivityForeground = true
@@ -1794,6 +1799,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     }
 
     override fun onPause() {
+        phoneRoot.pause()
         super.onPause()
         lastPausedAtMs = System.currentTimeMillis()
         isActivityForeground = false

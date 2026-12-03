@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 
 <!DOCTYPE resources [
-    <!ENTITY TERMUX_PACKAGE_NAME "com.agy.os">
+    <!ENTITY TERMUX_PACKAGE_NAME "com.agy.rt">
     <!ENTITY TERMUX_APP_NAME "Antigravity">
     <!ENTITY TERMUX_API_APP_NAME "Termux:API">
     <!ENTITY TERMUX_BOOT_APP_NAME "Termux:Boot">
@@ -257,4 +257,5 @@
     <string name="agy_toast_shizuku_installing">Installing update silently via Shizuku…</string>
     <string name="agy_toast_shizuku_install_ok">Update installed via Shizuku</string>
     <string name="agy_toast_shizuku_fallback">Shizuku install failed, opening standard installer…</string>
+    <string name="phone_lab_title">Atelier Android</string>
 </resources>
