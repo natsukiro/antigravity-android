@@ -1779,8 +1779,8 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 } else if (AntigravityEngine.isAgyInstalled()) {
                     txtReconnectBanner.text = getString(R.string.agy_reconnect_banner_default)
                     reconnectBanner.visibility = View.VISIBLE
-                    AntigravityEngine.startHubAndBridge(this@AntigravityMainActivity)
-                    val newUrl = AntigravityEngine.pollForHubUrl(12000L) { oauthUrl ->
+                    AntigravityEngine.startHubAndBridge(this@AntigravityMainActivity, forceRestart = true)
+                    val newUrl = AntigravityEngine.pollForHubUrl(20000L) { oauthUrl ->
                         openOAuthUrlOnUi(oauthUrl, txtReconnectBanner)
                     }
                     if (isFinishing || isDestroyed) return@launch
@@ -1903,7 +1903,11 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                         null
                     }
                 } else {
-                    AntigravityEngine.startHubAndBridge(this@AntigravityMainActivity)
+                    val hubAlreadyReady = withContext(Dispatchers.IO) { AntigravityEngine.isHubHttpReady() }
+                    AntigravityEngine.startHubAndBridge(
+                        this@AntigravityMainActivity,
+                        forceRestart = !hubAlreadyReady
+                    )
                     AntigravityEngine.pollForHubUrl(20000L) { oauthUrl ->
                         openOAuthUrlOnUi(oauthUrl, splashStatus)
                     }

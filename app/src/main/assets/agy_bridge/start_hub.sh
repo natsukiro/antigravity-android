@@ -72,11 +72,23 @@ is_pid_alive() {
 }
 
 find_hub_pids() {
-    local p
+    local p cmd
     if command -v pgrep >/dev/null 2>&1; then
         for p in $(pgrep -f "agy.*--hub" 2>/dev/null || true) $(pgrep -f "hub-port=4410" 2>/dev/null || true); do
             if is_pid_alive "$p"; then
-                printf "%s\n" "$p"
+                if [ -r "/proc/$p/cmdline" ]; then
+                    cmd=$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null || true)
+                    case "$cmd" in
+                        *agy*--hub*|*hub-port=4410*)
+                            case "$cmd" in
+                                *pgrep*|*grep*) continue ;;
+                            esac
+                            printf "%s\n" "$p"
+                            ;;
+                    esac
+                else
+                    printf "%s\n" "$p"
+                fi
             fi
         done | sort -u
     fi
