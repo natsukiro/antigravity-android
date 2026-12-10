@@ -659,7 +659,7 @@ object AntigravityEngine {
 
     private fun parseReleaseJson(json: JSONObject): UpdateReleaseInfo {
         val tag = json.optString("tag_name", "").trim()
-        val htmlUrl = json.optString("html_url", "https://github.com/MasterPieceZez/antigravity-android/releases")
+        val htmlUrl = json.optString("html_url", "https://github.com/natsukiro/antigravity-android/releases")
         val releaseName = json.optString("name", "").trim()
         val releaseBody = json.optString("body", "").trim()
         val primaryAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a"

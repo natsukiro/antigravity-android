@@ -117,6 +117,10 @@ def replace_release_repo(fork_slug: str) -> None:
             "https://github.com/MasterPieceZez/antigravity-android/releases/download/",
             f"https://github.com/{fork_slug}/releases/download/",
         )
+        updated = updated.replace(
+            '"https://github.com/MasterPieceZez/antigravity-android/releases"',
+            f'"https://github.com/{fork_slug}/releases"',
+        )
         write_text(p, updated)
 
 
@@ -159,12 +163,17 @@ def update_strings() -> None:
             '<string name="antigravity_app_name">Antigravity</string>',
             '<string name="antigravity_app_name">Antigravity Root</string>',
         )
-        if 'name="phone_lab_title"' not in text:
-            text = text.replace(
-                "</resources>",
-                '    <string name="phone_lab_title">Atelier Android</string>\n</resources>',
-            )
         write_text(p, text)
+
+    phone_strings = ROOT / "app/src/main/res/values/phone_root_strings.xml"
+    expected_phone_strings = (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        "<resources>\n"
+        '    <string name="phone_lab_title">Atelier Android</string>\n'
+        "</resources>\n"
+    )
+    if not phone_strings.is_file():
+        phone_strings.write_text(expected_phone_strings, encoding="utf-8", newline="\n")
 
     theme_p = ROOT / "app/src/main/res/values/antigravity_theme.xml"
     if theme_p.is_file():

@@ -262,7 +262,6 @@
     <string name="agy_toast_shizuku_installing">Installing update silently via Shizuku…</string>
     <string name="agy_toast_shizuku_install_ok">Update installed via Shizuku</string>
     <string name="agy_toast_shizuku_fallback">Shizuku install failed, opening standard installer…</string>
-    <string name="phone_lab_title">Atelier Android</string>
 
     <!-- v1.2.4 Shortcuts, Tile, Resource Monitor, Remote Profiles & Display Polish -->
     <string name="agy_shortcut_terminal_short">Terminal</string>

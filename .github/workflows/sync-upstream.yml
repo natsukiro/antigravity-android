@@ -51,7 +51,7 @@ jobs:
           fi
 
           # Latest upstream release tag (sorted by version)
-          UPSTREAM_TAG=$(git tag -l 'v*' --merged upstream/main --sort=-v:refname | head -n 1 || true)
+          UPSTREAM_TAG=$(git -c versionsort.suffix=- tag -l 'v*' --merged upstream/main --sort=-v:refname | head -n 1 || true)
           echo "Upstream HEAD: $UPSTREAM_HEAD (new=$NEW_COMMITS), latest upstream tag: ${UPSTREAM_TAG:-none}"
 
           NEED_NEW_TAG=false
@@ -72,15 +72,20 @@ jobs:
 
           if [ "$NEW_COMMITS" = "true" ]; then
             if ! git merge upstream/main --no-edit; then
-              CONFLICTS=$(git diff --name-only --diff-filter=U || true)
-              git merge --abort || true
-              BODY=$(printf "Automatic sync with \`MasterPieceZez/antigravity-android\` (\`%s\`) encountered merge conflicts:\n\n\`\`\`\n%s\n\`\`\`\n\nResolve locally and push to \`main\`." "$UPSTREAM_HEAD" "$CONFLICTS")
-              gh issue create \
-                --repo "${GITHUB_REPOSITORY}" \
-                --title "Upstream sync conflict (${UPSTREAM_HEAD:0:7})" \
-                --body "$BODY" || true
-              echo "should_build=false" >> "$GITHUB_OUTPUT"
-              exit 0
+              if python3 tools/resolve_upstream_merge.py; then
+                git commit --no-edit
+              else
+                CONFLICTS=$(git diff --name-only --diff-filter=U || true)
+                git merge --abort || true
+                BODY=$(printf "Automatic sync with \`MasterPieceZez/antigravity-android\` (\`%s\`) encountered merge conflicts:\n\n\`\`\`\n%s\n\`\`\`\n\nResolve locally and push to \`main\`." "$UPSTREAM_HEAD" "$CONFLICTS")
+                gh issue create \
+                  --repo "${GITHUB_REPOSITORY}" \
+                  --title "Upstream sync conflict (${UPSTREAM_HEAD:0:7})" \
+                  --body "$BODY" || true
+                echo "::error::Upstream sync conflict in: ${CONFLICTS}"
+                echo "should_build=false" >> "$GITHUB_OUTPUT"
+                exit 1
+              fi
             fi
           fi
 
