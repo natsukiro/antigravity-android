@@ -2,10 +2,12 @@ package com.termux.app
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentCallbacks2
 import android.content.ComponentName
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -25,6 +27,7 @@ import android.os.PowerManager
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Base64
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -61,10 +64,13 @@ import androidx.core.util.component1
 import androidx.core.util.component2
 import androidx.core.view.ViewCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import org.json.JSONObject
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.termux.BuildConfig
@@ -94,6 +100,12 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         private const val KEY_CPU_WAKELOCK = "cpu_wakelock"
         private const val KEY_SETUP_DISMISSED = "setup_dismissed"
         private const val KEY_USE_FLOATING_PILL = "use_floating_pill"
+        private const val KEY_WEBVIEW_TEXT_ZOOM = "webview_text_zoom"
+        private const val KEY_PULL_TO_REFRESH = "pull_to_refresh_enabled"
+        const val ACTION_SHORTCUT_TERMINAL = "com.agy.rt.ACTION_SHORTCUT_TERMINAL"
+        const val ACTION_SHORTCUT_REMOTE_HUB = "com.agy.rt.ACTION_SHORTCUT_REMOTE_HUB"
+        const val ACTION_SHORTCUT_CONTROLS = "com.agy.rt.ACTION_SHORTCUT_CONTROLS"
+        const val ACTION_SHORTCUT_RESTART_HUB = "com.agy.rt.ACTION_SHORTCUT_RESTART_HUB"
         private const val STATE_TERMINAL_VISIBLE = "state_terminal_visible"
         private const val MAX_LOCAL_DOWNLOAD_BYTES = 250L * 1024L * 1024L
         private const val MAX_PASTED_IMAGE_BYTES = 15L * 1024L * 1024L
@@ -104,6 +116,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
 
     private lateinit var rootView: View
+    private lateinit var swipeRefreshLayout: SwipeRefreshLayout
     private lateinit var webView: WebView
     private var defaultWebViewUserAgent: String? = null
     private lateinit var reconnectBanner: View
@@ -170,6 +183,8 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     private lateinit var pillController: FloatingPillController
     private lateinit var terminalController: EmbeddedTerminalController
     private lateinit var controlSheetController: ControlCenterSheetController
+    private lateinit var remoteHubController: RemoteHubController
+    private var pendingShortcutAction: String? = null
     private var isActivityForeground = true
     private var isHeaderControlsMounted = false
     private var hasCheckedLaunchUpdates = false
@@ -254,6 +269,13 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         ActivityResultContracts.RequestPermission()
     ) { _ -> }
 
+    private val qrScannerLauncher = registerForActivityResult(ScanContract()) { result ->
+        val contents = result?.contents
+        if (!contents.isNullOrBlank() && ::remoteHubController.isInitialized) {
+            remoteHubController.onQrScanned(contents)
+        }
+    }
+
     private var pendingUpdateApkFile: File? = null
 
     private val installPermissionLauncher = registerForActivityResult(
@@ -311,6 +333,16 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             }
         })
         handleIncomingShareIntent(intent)
+        val initialAction = intent?.action
+        if (initialAction in setOf(
+                ACTION_SHORTCUT_TERMINAL,
+                ACTION_SHORTCUT_REMOTE_HUB,
+                ACTION_SHORTCUT_CONTROLS,
+                ACTION_SHORTCUT_RESTART_HUB
+            )
+        ) {
+            pendingShortcutAction = initialAction
+        }
 
         val serviceIntent = Intent(this, TermuxService::class.java)
         runCatching { ContextCompat.startForegroundService(this, serviceIntent) }
@@ -336,6 +368,16 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         if (!hubViewModel.currentState.bootstrapComplete || (!AntigravityEngine.isAgyInstalled() && !AntigravityEngine.isCustomHubMode(this))) return
         if (setupContainer.visibility == View.VISIBLE || onboardingContainer.visibility == View.VISIBLE) return
         hasCheckedLaunchUpdates = true
+        if (BackupRestoreEngine.isAutoBackupBeforeReinstallEnabled(this)) {
+            val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+            val nowMs = System.currentTimeMillis()
+            val lastBackupMs = BackupRestoreEngine.getLastBackupTimestampMs(this)
+            val lastPromptMs = prefs.getLong("last_backup_reminder_ms", 0L)
+            if (BackupRestoreEngine.isBackupReminderDue(nowMs, lastBackupMs, lastPromptMs)) {
+                prefs.edit().putLong("last_backup_reminder_ms", nowMs).apply()
+                Toast.makeText(this, getString(R.string.agy_toast_backup_reminder), Toast.LENGTH_LONG).show()
+            }
+        }
         checkForUpdatesAndAnnouncementsOnLaunch()
     }
 
@@ -432,7 +474,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIncomingShareIntent(intent)
-
+        dispatchShortcutAction(intent.action)
     }
 
     private fun handleIncomingShareIntent(intent: Intent?) {
@@ -603,12 +645,16 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                             )
                         }
                         "agent_done" -> withContext(Dispatchers.Main) {
+                            AntigravityBackgroundController.setAgentBusy(false)
                             showAgentDoneNotification(
                                 title = getString(R.string.antigravity_app_name),
                                 body = json.optString("summary", getString(R.string.agy_notif_agent_finished_summary))
                                     .ifBlank { getString(R.string.agy_notif_agent_finished_summary) },
                                 force = false
                             )
+                        }
+                        "agent_busy" -> {
+                            AntigravityBackgroundController.setAgentBusy(json.optBoolean("busy", false))
                         }
                         "save_base64" -> {
                             val fname = json.optString("filename", "download")
@@ -714,6 +760,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
     private fun bindViews() {
         rootView = findViewById(R.id.agy_root)
+        swipeRefreshLayout = findViewById(R.id.agy_swipe_refresh)
         webView = findViewById(R.id.agy_webview)
         reconnectBanner = findViewById(R.id.agy_reconnect_banner)
         txtReconnectBanner = findViewById(R.id.txt_reconnect_banner)
@@ -749,12 +796,34 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         webView.isVerticalScrollBarEnabled = false
         webView.overScrollMode = View.OVER_SCROLL_NEVER
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+            webView.setRendererPriorityPolicy(
+                WebView.RENDERER_PRIORITY_IMPORTANT,
+                AntigravityMemoryHelper.isLowRamDevice(this)
+            )
         }
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         val settings = webView.settings
         settings.cacheMode = WebSettings.LOAD_DEFAULT
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            settings.offscreenPreRaster = true
+            settings.offscreenPreRaster = !AntigravityMemoryHelper.isLowRamDevice(this)
+        }
+        settings.textZoom = prefs.getInt(KEY_WEBVIEW_TEXT_ZOOM, 100).coerceIn(75, 150)
+
+        swipeRefreshLayout.isEnabled = prefs.getBoolean(KEY_PULL_TO_REFRESH, false)
+        swipeRefreshLayout.setOnChildScrollUpCallback { _, _ ->
+            webView.visibility != View.VISIBLE || webView.canScrollVertically(-1)
+        }
+        swipeRefreshLayout.setOnRefreshListener {
+            val url = AntigravityEngine.getCustomHubUrl(this)
+                ?: hubViewModel.currentState.currentHubUrl
+                ?: AntigravityEngine.parseHubUrlFromLog()
+            if (url != null) {
+                webView.loadUrl(url)
+                swipeRefreshLayout.postDelayed({ swipeRefreshLayout.isRefreshing = false }, 4000L)
+            } else {
+                swipeRefreshLayout.isRefreshing = false
+                bootAntigravityHub()
+            }
         }
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
@@ -978,6 +1047,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                swipeRefreshLayout.isRefreshing = false
                 if (AntigravityFileHelper.isTrustedHubUri(url)) {
                     currentTrustedHubUrl = url
                     reconnectBanner.visibility = View.GONE
@@ -1306,6 +1376,62 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             HubThemeSnapshot.load(this)?.let { snap -> it.applyTheme(snap) }
         }
 
+        remoteHubController = RemoteHubController(
+            activity = this,
+            callbacks = object : RemoteHubController.Callbacks {
+                override fun onLaunchQrScanner() {
+                    val opts = ScanOptions().apply {
+                        setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                        setPrompt(getString(R.string.agy_btn_scan_qr))
+                        setBeepEnabled(false)
+                        setOrientationLocked(false)
+                    }
+                    qrScannerLauncher.launch(opts)
+                }
+
+                override fun onConnectUrl(url: String, isRemoteControl: Boolean) {
+                    AntigravityEngine.setCustomHubUrl(this@AntigravityMainActivity, url)
+                    rebindWebViewAllowedOrigins()
+                    hubViewModel.setCurrentHubUrl(url)
+                    onboardingContainer.visibility = View.GONE
+                    setupContainer.visibility = View.GONE
+                    splashContainer.visibility = View.GONE
+                    reconnectBanner.visibility = View.GONE
+                    webView.visibility = View.VISIBLE
+                    if (!terminalController.isVisible()) pillController.setVisible(true)
+                    lifecycleScope.launch {
+                        hardResetAndLoadHubUrl(url, clearSession = false)
+                    }
+                }
+
+                override fun onRestoreLocalHub() {
+                    AntigravityEngine.setCustomHubUrl(this@AntigravityMainActivity, null)
+                    rebindWebViewAllowedOrigins()
+                    Toast.makeText(
+                        this@AntigravityMainActivity,
+                        getString(R.string.agy_toast_local_hub_restored),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    if (AntigravityEngine.isAgyInstalled()) {
+                        bootAntigravityHub()
+                    } else {
+                        showOnboardingScreen()
+                    }
+                }
+
+                override fun onLanExposureToggled(enabled: Boolean) {
+                    if (!AntigravityEngine.isCustomHubMode(this@AntigravityMainActivity) && AntigravityEngine.isAgyInstalled()) {
+                        lifecycleScope.launch {
+                            AntigravityEngine.startHubAndBridge(
+                                this@AntigravityMainActivity,
+                                forceRestart = true
+                            )
+                        }
+                    }
+                }
+            }
+        )
+
         controlSheetController = ControlCenterSheetController(
             activity = this,
             prefsName = PREFS_NAME,
@@ -1337,6 +1463,13 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                         )
                     }
                     updateHeaderControlsMounted(if (enabled) false else isHeaderControlsMounted)
+                }
+                override fun onApplyPullToRefresh(enabled: Boolean) {
+                    swipeRefreshLayout.isEnabled = enabled
+                    if (!enabled) swipeRefreshLayout.isRefreshing = false
+                }
+                override fun onApplyWebViewTextZoom(zoomPercent: Int) {
+                    webView.settings.textZoom = zoomPercent.coerceIn(75, 150)
                 }
                 override fun onSendTestNotification() {
                     showAgentDoneNotification(
@@ -1430,6 +1563,18 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 override fun onConfigureRemoteHub() = showRemoteHubDialog()
                 override fun onReinstallCliConfirmed() {
                     lifecycleScope.launch {
+                        AntigravityResourceMonitor.invalidateCliVersionCache()
+                        if (BackupRestoreEngine.isAutoBackupBeforeReinstallEnabled(this@AntigravityMainActivity)) {
+                            Toast.makeText(
+                                this@AntigravityMainActivity,
+                                getString(R.string.agy_toast_auto_backup_running),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            BackupRestoreEngine.createBackup(
+                                this@AntigravityMainActivity,
+                                BackupMode.CONFIG_PROJECTS
+                            ) { _, _ -> }
+                        }
                         AntigravityEngine.stopBackgroundProcessesSuspend()
                         if (isFinishing || isDestroyed) return@launch
                         showOnboardingScreen()
@@ -1696,10 +1841,18 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     override fun onResume() {
         super.onResume()
         phoneRoot.resume()
+        if (::webView.isInitialized) {
+            runCatching { webView.onResume() }
+        }
         val backgroundMs = if (lastPausedAtMs > 0L) (System.currentTimeMillis() - lastPausedAtMs).coerceAtLeast(0L) else 0L
         lastPausedAtMs = 0L
         isActivityForeground = true
         AntigravityNotifier.isActivityForeground = true
+        AntigravityBackgroundController.notifyActivityForeground(true)
+        pendingShortcutAction?.let { action ->
+            pendingShortcutAction = null
+            dispatchShortcutAction(action)
+        }
         val state = hubViewModel.currentState
         if (state.bootstrapComplete && setupContainer.visibility == View.VISIBLE) {
             updateSetupButtons()
@@ -1801,9 +1954,96 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     override fun onPause() {
         phoneRoot.pause()
         super.onPause()
+        if (::webView.isInitialized) {
+            runCatching { webView.onPause() }
+        }
         lastPausedAtMs = System.currentTimeMillis()
         isActivityForeground = false
         AntigravityNotifier.isActivityForeground = false
+        AntigravityBackgroundController.notifyActivityForeground(false)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (!::webView.isInitialized) return
+        if (AntigravityMemoryHelper.shouldFreeWebViewMemory(level)) {
+            @Suppress("DEPRECATION")
+            runCatching { webView.freeMemory() }
+        }
+        if (AntigravityMemoryHelper.shouldClearWebViewCache(level)) {
+            runCatching { webView.clearCache(false) }
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val action = AntigravityKeyboardHandler.resolveShortcut(
+                keyCode = event.keyCode,
+                isCtrlPressed = event.isCtrlPressed,
+                isAltPressed = event.isAltPressed,
+                isShiftPressed = event.isShiftPressed,
+                terminalVisible = ::terminalController.isInitialized && terminalController.isVisible()
+            )
+            if (action != null) {
+                when (action) {
+                    AntigravityKeyboardHandler.ShortcutAction.OPEN_CONTROLS -> {
+                        if (::controlSheetController.isInitialized) controlSheetController.show()
+                    }
+                    AntigravityKeyboardHandler.ShortcutAction.TOGGLE_TERMINAL -> {
+                        if (::terminalController.isInitialized) {
+                            if (terminalController.isVisible()) hideTerminalView() else showTerminalView()
+                        }
+                    }
+                    AntigravityKeyboardHandler.ShortcutAction.RELOAD_UI -> {
+                        val url = AntigravityEngine.getCustomHubUrl(this)
+                            ?: hubViewModel.currentState.currentHubUrl
+                            ?: AntigravityEngine.parseHubUrlFromLog()
+                        if (url != null) webView.loadUrl(url) else bootAntigravityHub()
+                    }
+                    AntigravityKeyboardHandler.ShortcutAction.ZOOM_IN,
+                    AntigravityKeyboardHandler.ShortcutAction.ZOOM_OUT,
+                    AntigravityKeyboardHandler.ShortcutAction.ZOOM_RESET -> {
+                        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                        val cur = prefs.getInt(KEY_WEBVIEW_TEXT_ZOOM, 100)
+                        val next = when (action) {
+                            AntigravityKeyboardHandler.ShortcutAction.ZOOM_IN -> (cur + 10).coerceIn(75, 150)
+                            AntigravityKeyboardHandler.ShortcutAction.ZOOM_OUT -> (cur - 10).coerceIn(75, 150)
+                            else -> 100
+                        }
+                        prefs.edit().putInt(KEY_WEBVIEW_TEXT_ZOOM, next).apply()
+                        webView.settings.textZoom = next
+                    }
+                }
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun dispatchShortcutAction(action: String?) {
+        when (action) {
+            ACTION_SHORTCUT_TERMINAL -> if (::terminalController.isInitialized) showTerminalView()
+            ACTION_SHORTCUT_REMOTE_HUB -> if (::remoteHubController.isInitialized) remoteHubController.show()
+            ACTION_SHORTCUT_CONTROLS -> if (::controlSheetController.isInitialized) controlSheetController.show()
+            ACTION_SHORTCUT_RESTART_HUB -> {
+                if (!isHubRestartInFlight) {
+                    isHubRestartInFlight = true
+                    lifecycleScope.launch {
+                        try {
+                            val newUrl = AntigravityEngine.restartHub(this@AntigravityMainActivity) { oauthUrl ->
+                                openOAuthUrlOnUi(oauthUrl, txtReconnectBanner)
+                            }
+                            if (newUrl != null && !isFinishing && !isDestroyed) {
+                                hubViewModel.setCurrentHubUrl(newUrl)
+                                hardResetAndLoadHubUrl(newUrl, clearSession = false)
+                            }
+                        } finally {
+                            isHubRestartInFlight = false
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun requestAllFilesPermission() {
@@ -1969,117 +2209,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     }
 
     private fun showRemoteHubDialog() {
-        val currentCustom = AntigravityEngine.getCustomHubUrl(this)
-        val density = resources.displayMetrics.density
-        val pad = (20 * density).toInt()
-        var dialog: AlertDialog? = null
-        val btnRemoteControl = TextView(this).apply {
-            text = getString(R.string.agy_btn_google_remote_control)
-            setTextColor(Color.WHITE)
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = android.view.Gravity.CENTER
-            setBackgroundResource(R.drawable.agy_btn_primary)
-            isClickable = true
-            isFocusable = true
-            val vPad = (12 * density).toInt()
-            val hPad = (14 * density).toInt()
-            setPadding(hPad, vPad, hPad, vPad)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                bottomMargin = (14 * density).toInt()
-            }
-            setOnClickListener {
-                dialog?.dismiss()
-                val remoteUrl = AntigravityEngine.REMOTE_CONTROL_URL
-                AntigravityEngine.setCustomHubUrl(this@AntigravityMainActivity, remoteUrl)
-                rebindWebViewAllowedOrigins()
-                hubViewModel.setCurrentHubUrl(remoteUrl)
-                onboardingContainer.visibility = View.GONE
-                setupContainer.visibility = View.GONE
-                splashContainer.visibility = View.GONE
-                reconnectBanner.visibility = View.GONE
-                webView.visibility = View.VISIBLE
-                if (!terminalController.isVisible()) pillController.setVisible(true)
-                lifecycleScope.launch {
-                    hardResetAndLoadHubUrl(remoteUrl, clearSession = false)
-                }
-                Toast.makeText(
-                    this@AntigravityMainActivity,
-                    getString(R.string.agy_toast_remote_control_connected),
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-        }
-        val input = android.widget.EditText(this).apply {
-            hint = getString(R.string.agy_dialog_remote_hub_hint)
-            setText(currentCustom ?: "")
-            setSingleLine(true)
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
-        }
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad / 2, pad, 0)
-            addView(btnRemoteControl)
-            addView(input)
-        }
-
-        val builder = AlertDialog.Builder(this)
-            .setTitle(R.string.agy_dialog_remote_hub_title)
-            .setMessage(R.string.agy_dialog_remote_hub_msg)
-            .setView(container)
-            .setPositiveButton(R.string.agy_btn_connect) { _, _ ->
-                val raw = input.text?.toString()?.trim().orEmpty()
-                val normalized = AntigravityEngine.normalizeCustomHubUrl(raw)
-                if (normalized == null) {
-                    Toast.makeText(this, getString(R.string.agy_toast_remote_hub_invalid), Toast.LENGTH_LONG).show()
-                    return@setPositiveButton
-                }
-                lifecycleScope.launch {
-                    val reachable = AntigravityEngine.probeHubUrl(normalized, timeoutMs = 4000)
-                    if (isFinishing || isDestroyed) return@launch
-                    AntigravityEngine.setCustomHubUrl(this@AntigravityMainActivity, normalized)
-                    rebindWebViewAllowedOrigins()
-                    if (reachable) {
-                        hubViewModel.setCurrentHubUrl(normalized)
-                        onboardingContainer.visibility = View.GONE
-                        setupContainer.visibility = View.GONE
-                        splashContainer.visibility = View.GONE
-                        reconnectBanner.visibility = View.GONE
-                        webView.visibility = View.VISIBLE
-                        if (!terminalController.isVisible()) pillController.setVisible(true)
-                        hardResetAndLoadHubUrl(normalized, clearSession = false)
-                        Toast.makeText(
-                            this@AntigravityMainActivity,
-                            getString(R.string.agy_toast_remote_hub_connected, normalized),
-                            Toast.LENGTH_LONG
-                        ).show()
-                    } else {
-                        Toast.makeText(
-                            this@AntigravityMainActivity,
-                            getString(R.string.agy_toast_remote_hub_unreachable, normalized),
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                }
-            }
-            .setNegativeButton(R.string.agy_btn_cancel, null)
-
-        if (currentCustom != null) {
-            builder.setNeutralButton(R.string.agy_btn_use_local_hub) { _, _ ->
-                AntigravityEngine.setCustomHubUrl(this, null)
-                rebindWebViewAllowedOrigins()
-                Toast.makeText(this, getString(R.string.agy_toast_local_hub_restored), Toast.LENGTH_SHORT).show()
-                if (AntigravityEngine.isAgyInstalled()) {
-                    bootAntigravityHub()
-                } else {
-                    showOnboardingScreen()
-                }
-            }
-        }
-        dialog = builder.show()
+        remoteHubController.show()
     }
 
     private fun showHubLogsDialog() {

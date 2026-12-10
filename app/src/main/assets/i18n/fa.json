@@ -866,5 +866,15 @@
   "Confirm": "تایید",
   "This undo action will not make any code changes.": "این عملیات بازگردانی هیچ تغییری در کد ایجاد نخواهد کرد.",
   "Confirming this undo action will make the following changes:": "تایید این عملیات بازگردانی تغییرات زیر را اعمال خواهد کرد:",
-  "The agent made no code changes, but other files may still be affected if your workspace changed for other reasons (e.g. a sync) in the meantime.": "ایجنت تغییری در کد ایجاد نکرده است، اما اگر فضای کاری شما به دلایل دیگر تغییر کرده باشد، ممکن است فایل‌های دیگر تحت تاثیر قرار گیرند."
+  "The agent made no code changes, but other files may still be affected if your workspace changed for other reasons (e.g. a sync) in the meantime.": "ایجنت تغییری در کد ایجاد نکرده است، اما اگر فضای کاری شما به دلایل دیگر تغییر کرده باشد، ممکن است فایل‌های دیگر تحت تاثیر قرار گیرند.",
+  "Unread": "خوانده‌نشده",
+  "Usage": "مصرف",
+  "Weekly limit": "سقف هفتگی",
+  "5h limit": "سقف ۵ ساعته",
+  "Upgrade for access": "ارتقا برای دسترسی",
+  "Available on paid Google AI Pro and Ultra plans. Not included with your current plan.": "در طرح‌های پولی Google AI Pro و Ultra در دسترس است. در طرح فعلی شما وجود ندارد.",
+  "Google AI Pro · Trial": "Google AI Pro · آزمایشی",
+  "Start paid Pro for Argon & Neon": "شروع اشتراک پولی Pro برای Argon و Neon",
+  "Your plan:": "طرح شما:",
+  "Your Google AI Pro trial has lower rate limits and fewer models than paid Pro. You can upgrade to a paid Google AI Pro or Ultra plan for full access.": "نسخه آزمایشی Google AI Pro محدودیت نرخ کمتر و مدل‌های کمتری نسبت به نسخه پولی Pro دارد. برای دسترسی کامل می‌توانید به طرح پولی Google AI Pro یا Ultra ارتقا دهید."
 }

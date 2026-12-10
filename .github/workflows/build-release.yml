@@ -49,7 +49,7 @@ jobs:
           packages: 'platforms;android-36 build-tools;36.0.0 ndk;29.0.14206865'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Run Android Unit Tests
         run: |
@@ -84,11 +84,11 @@ jobs:
           packages: 'platforms;android-36 build-tools;36.0.0 ndk;29.0.14206865'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Cache native tools (libzstd_cli.so, libagy_patch.so, libphone_root.so)
         id: cache-native
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: app/src/main/jniLibs
           key: native-tools-zstd1.5.7-${{ hashFiles('tools/agy_patch.c', 'tools/phone_root.c', '.github/workflows/build-release.yml') }}
@@ -151,7 +151,7 @@ jobs:
       - name: Cache Termux bootstraps
         if: matrix.lite == 'false'
         id: cache-bootstrap
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             app/src/main/cpp/bootstrap-*.orig.zip
@@ -228,7 +228,7 @@ jobs:
           ref: ${{ inputs.target_ref || github.ref }}
 
       - name: Download built APKs
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: dist-*
           merge-multiple: true

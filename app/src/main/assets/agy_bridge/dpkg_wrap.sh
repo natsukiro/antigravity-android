@@ -14,10 +14,27 @@ if [ ! -x "$DPKG_REAL" ]; then
     exit 1
 fi
 
+dir_has_debs() {
+    local d="$1"
+    [ -d "$d" ] || return 1
+    local first
+    first=$(find "$d" \( -type f -o -type l \) -name '*.deb' -print -quit 2>/dev/null || true)
+    [ -n "$first" ]
+}
+
 HAS_DEB=0
 for arg in "$@"; do
     case "$arg" in
-        *.deb) HAS_DEB=1; break ;;
+        *.deb)
+            HAS_DEB=1
+            break
+            ;;
+        *)
+            if [ -d "$arg" ] && dir_has_debs "$arg"; then
+                HAS_DEB=1
+                break
+            fi
+            ;;
     esac
 done
 
@@ -33,55 +50,84 @@ repair_wrapper_link() {
     fi
 }
 
-if [ "$HAS_DEB" -eq 0 ] || [ ! -x "$PATCH_BIN" ]; then
+if [ "$HAS_DEB" -eq 0 ]; then
     STATUS=0
     "$DPKG_REAL" "$@" || STATUS=$?
     repair_wrapper_link
     exit "$STATUS"
 fi
 
+if [ ! -x "$PATCH_BIN" ]; then
+    echo "dpkg_wrap: missing or non-executable patcher: $PATCH_BIN -> $(readlink "$PATCH_BIN" 2>/dev/null || echo none)" >&2
+    exit 1
+fi
+
 WORK=$(mktemp -d "${TMPDIR:-$PREFIX/tmp}/agydpkg.XXXXXX")
 trap 'chmod -R u+rwX "$WORK" 2>/dev/null || true; rm -rf "$WORK"' EXIT
 
-NEW_ARGS=()
 IDX=0
+patch_deb_file() {
+    local src_deb="$1"
+    local out_deb="$2"
+    local pkg_dir="$WORK/pkg_$IDX"
+    IDX=$((IDX + 1))
+
+    mkdir -p "$pkg_dir/DEBIAN"
+    dpkg-deb --control "$src_deb" "$pkg_dir/DEBIAN"
+    for cf in "$pkg_dir/DEBIAN"/*; do
+        if [ -f "$cf" ]; then
+            "$PATCH_BIN" --file "$cf"
+        fi
+    done
+    dpkg-deb --fsys-tarfile "$src_deb" | "$PATCH_BIN" --tar | tar -xf - -p --delay-directory-restore -C "$pkg_dir"
+    if [ -f "$pkg_dir/DEBIAN/md5sums" ] && command -v md5sum >/dev/null 2>&1; then
+        (
+            cd "$pkg_dir"
+            LC_ALL=C find . -type f ! -path './DEBIAN/*' -print0 | LC_ALL=C sort -z | xargs -0 -r md5sum | sed 's|  \./|  |'
+        ) > "$pkg_dir/DEBIAN/md5sums"
+    fi
+    chmod 0755 "$pkg_dir/DEBIAN"
+    for ms in preinst postinst prerm postrm config; do
+        if [ -f "$pkg_dir/DEBIAN/$ms" ] && [ ! -L "$pkg_dir/DEBIAN/$ms" ]; then
+            chmod 0755 "$pkg_dir/DEBIAN/$ms"
+        fi
+    done
+    dpkg-deb -Znone -b "$pkg_dir" "$out_deb" >/dev/null
+    chmod -R u+rwX "$pkg_dir" 2>/dev/null || true
+    rm -rf "$pkg_dir"
+}
+
+NEW_ARGS=()
+DIR_IDX=0
 for arg in "$@"; do
     case "$arg" in
         *.deb)
             if [ -f "$arg" ]; then
-                PKG_DIR="$WORK/pkg_$IDX"
                 OUT_DEB="$WORK/patched_$IDX.deb"
-                mkdir -p "$PKG_DIR/DEBIAN"
-                dpkg-deb --control "$arg" "$PKG_DIR/DEBIAN"
-                for cf in "$PKG_DIR/DEBIAN"/*; do
-                    if [ -f "$cf" ]; then
-                        "$PATCH_BIN" --file "$cf"
-                    fi
-                done
-                dpkg-deb --fsys-tarfile "$arg" | "$PATCH_BIN" --tar | tar -xf - -p --delay-directory-restore -C "$PKG_DIR"
-                if [ -f "$PKG_DIR/DEBIAN/md5sums" ] && command -v md5sum >/dev/null 2>&1; then
-                    (
-                        cd "$PKG_DIR"
-                        LC_ALL=C find . -type f ! -path './DEBIAN/*' -print0 | LC_ALL=C sort -z | xargs -0 -r md5sum | sed 's|  \./|  |'
-                    ) > "$PKG_DIR/DEBIAN/md5sums"
-                fi
-                chmod 0755 "$PKG_DIR/DEBIAN"
-                for ms in preinst postinst prerm postrm config; do
-                    if [ -f "$PKG_DIR/DEBIAN/$ms" ] && [ ! -L "$PKG_DIR/DEBIAN/$ms" ]; then
-                        chmod 0755 "$PKG_DIR/DEBIAN/$ms"
-                    fi
-                done
-                dpkg-deb -Znone -b "$PKG_DIR" "$OUT_DEB" >/dev/null
-                chmod -R u+rwX "$PKG_DIR" 2>/dev/null || true
-                rm -rf "$PKG_DIR"
+                patch_deb_file "$arg" "$OUT_DEB"
                 NEW_ARGS+=("$OUT_DEB")
-                IDX=$((IDX + 1))
             else
                 NEW_ARGS+=("$arg")
             fi
             ;;
         *)
-            NEW_ARGS+=("$arg")
+            if [ -d "$arg" ] && dir_has_debs "$arg"; then
+                OUT_DIR="$WORK/dir_$DIR_IDX"
+                DIR_IDX=$((DIR_IDX + 1))
+                mkdir -p "$OUT_DIR"
+                while IFS= read -r -d '' rel_deb; do
+                    rel_clean="${rel_deb#./}"
+                    src_deb="$arg/$rel_clean"
+                    if [ -f "$src_deb" ]; then
+                        out_deb="$OUT_DIR/$rel_clean"
+                        mkdir -p "$(dirname "$out_deb")"
+                        patch_deb_file "$src_deb" "$out_deb"
+                    fi
+                done < <(cd "$arg" && LC_ALL=C find . \( -type f -o -type l \) -name '*.deb' -print0 | LC_ALL=C sort -z)
+                NEW_ARGS+=("$OUT_DIR")
+            else
+                NEW_ARGS+=("$arg")
+            fi
             ;;
     esac
 done
