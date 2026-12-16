@@ -52,7 +52,7 @@ android {
         minSdkVersion project.properties.minSdkVersion.toInteger()
         targetSdkVersion project.properties.targetSdkVersion.toInteger()
         versionCode 132
-        versionName "1.2.5"
+        versionName "1.2.5-root.1"
 
         buildConfigField "String", "TERMUX_PACKAGE_VARIANT", "\"" + project.ext.packageVariant + "\""
         buildConfigField "boolean", "AGY_LITE_UPDATE", project.ext.liteUpdate.toString()
