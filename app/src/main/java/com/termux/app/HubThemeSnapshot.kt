@@ -209,31 +209,46 @@ data class HubThemeSnapshot(
                 child is TextView && child.id in SECONDARY_BUTTON_IDS -> {
                     child.background = buildSecondaryButtonDrawable(dp, strokePx)
                     val btnTextColor = when (child.id) {
-                        R.id.sheet_btn_check_update -> accentColor
+                        R.id.sheet_btn_check_update,
+                        R.id.sheet_btn_remote_hub,
+                        R.id.sheet_btn_backup_save_as,
+                        R.id.sheet_btn_lock_now,
+                        R.id.sheet_btn_donate -> accentColor
                         R.id.sheet_btn_clear_cache,
                         R.id.sheet_btn_reinstall_cli,
-                        R.id.sheet_btn_phantom_fix -> textSecondary
+                        R.id.sheet_btn_phantom_fix,
+                        R.id.sheet_btn_export_diagnostics -> textSecondary
                         else -> textPrimary
                     }
                     child.setTextColor(btnTextColor)
                 }
                 child is TextView -> {
-                    // Stable 1.2.0 fix: the old luminance test
-                    // (lum < 0.78 -> secondary) was not idempotent. The
-                    // layout's primary colour is a light colour, so it
-                    // classified correctly on first styling, but once a
-                    // light-theme snapshot had painted headings with the
-                    // dark primary #0F172A, any re-styling of the same view
-                    // reclassified them as secondary and washed them out.
-                    // Classify by identity instead: the layout's known
-                    // defaults keep their roles, and already-styled views
-                    // keep whichever snapshot colour they are closest to.
+                    if (child.id == R.id.txt_app_language_value ||
+                        child.id == R.id.txt_idle_sleep_value ||
+                        child.id == R.id.txt_lock_mode_value ||
+                        child.id == R.id.txt_lock_timeout_value
+                    ) {
+                        child.setTextColor(accentColor)
+                        continue
+                    }
                     val current = child.currentTextColor
                     val isSecondary = when {
                         child.id == R.id.sheet_backup_status ||
                             child.id == R.id.txt_status_resources ||
                             child.id == R.id.txt_last_backup_info ||
-                            child.id == R.id.txt_webview_zoom_value -> true
+                            child.id == R.id.txt_webview_zoom_value ||
+                            child.id == R.id.summary_accounts ||
+                            child.id == R.id.summary_display ||
+                            child.id == R.id.summary_security ||
+                            child.id == R.id.summary_power ||
+                            child.id == R.id.summary_hub_tools ||
+                            child.id == R.id.summary_backup ||
+                            child.id == R.id.chevron_accounts ||
+                            child.id == R.id.chevron_display ||
+                            child.id == R.id.chevron_security ||
+                            child.id == R.id.chevron_power ||
+                            child.id == R.id.chevron_hub_tools ||
+                            child.id == R.id.chevron_backup -> true
                         current == XML_TEXT_SECONDARY -> true
                         current == XML_TEXT_PRIMARY -> false
                         else -> colorDistance(current, textSecondary) < colorDistance(current, textPrimary)
@@ -264,6 +279,7 @@ data class HubThemeSnapshot(
             R.id.sheet_btn_reload,
             R.id.sheet_btn_restart,
             R.id.sheet_btn_terminal,
+            R.id.sheet_btn_browse_files,
             R.id.sheet_btn_logs,
             R.id.sheet_btn_clear_cache,
             R.id.sheet_btn_check_update,
@@ -273,20 +289,40 @@ data class HubThemeSnapshot(
             R.id.sheet_btn_remote_hub,
             R.id.sheet_btn_backup_full,
             R.id.sheet_btn_backup_packages,
-            R.id.sheet_btn_backup_workspace
+            R.id.sheet_btn_backup_workspace,
+            R.id.sheet_btn_backup_save_as,
+            R.id.sheet_btn_cancel_backup_restore,
+            R.id.sheet_btn_change_credential,
+            R.id.sheet_btn_lock_now,
+            R.id.sheet_btn_export_diagnostics,
+            R.id.sheet_btn_donate
         )
+
+        @Volatile
+        private var cachedRawJson: String? = null
+        @Volatile
+        private var cachedSnapshot: HubThemeSnapshot? = null
 
         fun load(context: Context): HubThemeSnapshot? {
             val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .getString(KEY_THEME_JSON, null) ?: return null
-            return runCatching { fromJson(JSONObject(raw)) }.getOrNull()
+            if (raw == cachedRawJson) {
+                cachedSnapshot?.let { return it }
+            }
+            return runCatching { fromJson(JSONObject(raw)) }.getOrNull()?.also { snap ->
+                cachedRawJson = raw
+                cachedSnapshot = snap
+            }
         }
 
         fun saveAndParse(context: Context, json: JSONObject): HubThemeSnapshot? {
             val parsed = runCatching { fromJson(json) }.getOrNull() ?: return null
+            val serialized = json.toString()
+            cachedRawJson = serialized
+            cachedSnapshot = parsed
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
-                .putString(KEY_THEME_JSON, json.toString())
+                .putString(KEY_THEME_JSON, serialized)
                 .apply()
             return parsed
         }

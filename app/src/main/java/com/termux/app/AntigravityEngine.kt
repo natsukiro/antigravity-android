@@ -81,6 +81,7 @@ object AntigravityEngine {
     private const val KEY_REGION_BYPASS = "region_eligibility_bypass"
     private const val KEY_CUSTOM_HUB_URL = "custom_hub_url"
     private const val KEY_EXPOSE_HUB_LAN = "expose_hub_lan"
+    private const val KEY_BETA_UPDATE_CHANNEL = "beta_update_channel"
 
     enum class HubProbeResult {
         REACHABLE,
@@ -133,6 +134,12 @@ object AntigravityEngine {
     private var cachedBridgeToken: String? = null
     @Volatile
     private var cachedHubListening: Boolean = false
+    @Volatile
+    private var cachedHubUrlValue: String? = null
+    @Volatile
+    private var cachedHubUrlPath: String? = null
+    @Volatile
+    private var cachedHubUrlMtime: Long = 0L
     private val HUB_URL_REGEX = Regex("https?://(?:localhost|127\\.0\\.0\\.1):4410/#t=[A-Za-z0-9._-]+")
     private val HUB_BASE_URL_REGEX = Regex("https?://(?:localhost|127\\.0\\.0\\.1):4410(?:/[^\\s\"'<>]*)?")
     private val OAUTH_URL_REGEX = Regex("https://accounts\\.google\\.com/[^\\s\"'<>]+")
@@ -271,6 +278,15 @@ object AntigravityEngine {
         }
     }
 
+    private const val REMOTE_PROBE_USER_AGENT =
+        "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+    @JvmStatic
+    fun buildWebViewUserAgent(baseUa: String, useBrowserUa: Boolean): String {
+        if (!useBrowserUa) return baseUa
+        return baseUa.replace("; wv)", ")").replace("Version/4.0 ", "")
+    }
+
     suspend fun probeHubEndpoint(url: String, timeoutMs: Int = 2500): HubProbeResult = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
         val baseReachable = try {
@@ -279,8 +295,13 @@ object AntigravityEngine {
                 readTimeout = timeoutMs
                 instanceFollowRedirects = false
                 requestMethod = "GET"
+                setRequestProperty("User-Agent", REMOTE_PROBE_USER_AGENT)
             }
             conn.responseCode in 100..599
+        } catch (_: javax.net.ssl.SSLException) {
+            // A self-signed or custom-CA HTTPS endpoint is reachable over TCP/TLS;
+            // let WebView's onReceivedSslError dialog handle explicit user approval.
+            !isRemoteControlUrl(url)
         } catch (_: Exception) {
             false
         } finally {
@@ -300,10 +321,12 @@ object AntigravityEngine {
                 instanceFollowRedirects = false
                 requestMethod = "OPTIONS"
                 setRequestProperty("Origin", origin)
+                setRequestProperty("User-Agent", REMOTE_PROBE_USER_AGENT)
             }
             val code = corsConn.responseCode
             val allowOrigin = corsConn.getHeaderField("Access-Control-Allow-Origin")
-            if ((code == 401 || code == 403) && allowOrigin.isNullOrBlank()) {
+            val wwwAuth = corsConn.getHeaderField("WWW-Authenticate")
+            if ((code == 401 || code == 403) && allowOrigin.isNullOrBlank() && wwwAuth.isNullOrBlank()) {
                 return@withContext HubProbeResult.ORIGIN_BLOCKED
             }
         } catch (_: Exception) {
@@ -657,12 +680,22 @@ object AntigravityEngine {
         }.getOrDefault(false)
     }
 
+    fun formatReleaseNotes(body: String?, maxChars: Int = 1200): String {
+        val cleaned = body.orEmpty()
+            .replace("\r\n", "\n")
+            .replace("\r", "\n")
+            .replace(Regex("\n{3,}"), "\n\n")
+            .trim()
+        if (cleaned.length <= maxChars) return cleaned
+        return cleaned.take(maxChars.coerceAtLeast(1)).trimEnd() + "…"
+    }
+
     private fun parseReleaseJson(json: JSONObject): UpdateReleaseInfo {
         val tag = json.optString("tag_name", "").trim()
         val htmlUrl = json.optString("html_url", "https://github.com/natsukiro/antigravity-android/releases")
         val releaseName = json.optString("name", "").trim()
         val releaseBody = json.optString("body", "").trim()
-        val primaryAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a"
+        val primaryAbi = safeSupportedAbis().firstOrNull() ?: "arm64-v8a"
         var universalLiteUrl: String? = null
         var universalLiteName: String? = null
         var abiLiteUrl: String? = null
@@ -725,14 +758,53 @@ object AntigravityEngine {
         )
     }
 
-    suspend fun checkLatestRelease(context: Context? = null): Result<UpdateReleaseInfo> = withContext(Dispatchers.IO) {
+    fun isBetaUpdateChannelEnabled(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_ENGINE, Context.MODE_PRIVATE)
+            .getBoolean(KEY_BETA_UPDATE_CHANNEL, false)
+    }
+
+    fun setBetaUpdateChannelEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_ENGINE, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_BETA_UPDATE_CHANNEL, enabled)
+            .apply()
+    }
+
+    internal fun selectBestReleaseFromArray(
+        releasesArray: JSONArray,
+        includePrereleases: Boolean
+    ): UpdateReleaseInfo? {
+        var best: UpdateReleaseInfo? = null
+        for (i in 0 until releasesArray.length()) {
+            val obj = releasesArray.optJSONObject(i) ?: continue
+            if (obj.optBoolean("draft", false)) continue
+            if (!includePrereleases && obj.optBoolean("prerelease", false)) continue
+            val candidate = parseReleaseJson(obj)
+            if (candidate.tagName.isBlank()) continue
+            if (best == null || compareSemver(candidate.tagName, best.tagName) > 0) {
+                best = candidate
+            }
+        }
+        return best
+    }
+
+    suspend fun checkLatestRelease(
+        context: Context? = null,
+        includePrereleases: Boolean = context?.let { isBetaUpdateChannelEnabled(it) } ?: false
+    ): Result<UpdateReleaseInfo> = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
         try {
             val prefs = context?.getSharedPreferences(PREFS_ENGINE, Context.MODE_PRIVATE)
-            val cachedEtag = prefs?.getString("release_etag", null)?.trim()
-            val cachedJson = prefs?.getString("release_cached_json", null)?.trim()
-            conn = URL("https://api.github.com/repos/natsukiro/antigravity-android/releases/latest")
-                .openConnection() as HttpURLConnection
+            val etagKey = if (includePrereleases) "release_beta_etag" else "release_etag"
+            val cacheKey = if (includePrereleases) "release_beta_cached_json" else "release_cached_json"
+            val endpoint = if (includePrereleases) {
+                "https://api.github.com/repos/natsukiro/antigravity-android/releases?per_page=10"
+            } else {
+                "https://api.github.com/repos/natsukiro/antigravity-android/releases/latest"
+            }
+            val cachedEtag = prefs?.getString(etagKey, null)?.trim()
+            val cachedJson = prefs?.getString(cacheKey, null)?.trim()
+            conn = URL(endpoint).openConnection() as HttpURLConnection
             conn.connectTimeout = 5000
             conn.readTimeout = 8000
             conn.requestMethod = "GET"
@@ -743,12 +815,19 @@ object AntigravityEngine {
             }
             val code = conn.responseCode
             if (code == HttpURLConnection.HTTP_NOT_MODIFIED && !cachedJson.isNullOrBlank()) {
-                return@withContext Result.success(parseReleaseJson(JSONObject(cachedJson)))
+                val cachedInfo = if (includePrereleases) {
+                    selectBestReleaseFromArray(JSONArray(cachedJson), includePrereleases = true)
+                } else {
+                    parseReleaseJson(JSONObject(cachedJson))
+                }
+                if (cachedInfo != null) {
+                    return@withContext Result.success(cachedInfo)
+                }
             }
             val runningPrerelease = BuildConfig.VERSION_NAME.contains("alpha", ignoreCase = true) ||
                 BuildConfig.VERSION_NAME.contains("beta", ignoreCase = true) ||
                 BuildConfig.VERSION_NAME.contains("rc", ignoreCase = true)
-            if (code == HttpURLConnection.HTTP_NOT_FOUND || (runningPrerelease && code in 200..299)) {
+            if (!includePrereleases && (code == HttpURLConnection.HTTP_NOT_FOUND || (runningPrerelease && code in 200..299))) {
                 val stableInfo = if (code in 200..299) {
                     runCatching { parseReleaseJson(JSONObject(conn.inputStream.bufferedReader().readText())) }.getOrNull()
                 } else null
@@ -783,13 +862,17 @@ object AntigravityEngine {
                 return@withContext Result.failure(IllegalStateException("HTTP $code"))
             }
             val bodyText = conn.inputStream.bufferedReader().readText()
-            val json = JSONObject(bodyText)
-            val info = parseReleaseJson(json)
+            val info = if (includePrereleases) {
+                selectBestReleaseFromArray(JSONArray(bodyText), includePrereleases = true)
+                    ?: return@withContext Result.failure(IllegalStateException("No matching release found"))
+            } else {
+                parseReleaseJson(JSONObject(bodyText))
+            }
             if (prefs != null) {
                 val newEtag = conn.getHeaderField("ETag")?.trim()
                 prefs.edit().apply {
-                    if (!newEtag.isNullOrBlank()) putString("release_etag", newEtag) else remove("release_etag")
-                    putString("release_cached_json", bodyText)
+                    if (!newEtag.isNullOrBlank()) putString(etagKey, newEtag) else remove(etagKey)
+                    putString(cacheKey, bodyText)
                 }.apply()
             }
             Result.success(info)
@@ -798,6 +881,57 @@ object AntigravityEngine {
         } finally {
             conn?.disconnect()
         }
+    }
+
+    private fun safeSupportedAbis(): List<String> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            runCatching { Build.SUPPORTED_ABIS?.toList().orEmpty() }.getOrDefault(emptyList())
+        } else {
+            @Suppress("DEPRECATION")
+            listOfNotNull(Build.CPU_ABI?.takeIf { it.isNotBlank() })
+        }
+    }
+
+    fun buildDiagnosticsReport(context: Context, snapshot: ResourceSnapshot? = null): String {
+        val customHub = getCustomHubUrl(context)
+        val hubMode = when {
+            customHub == null -> "local"
+            isRemoteControlUrl(customHub) -> "google-remote-control"
+            else -> "custom-remote (${extractOrigin(customHub) ?: "redacted"})"
+        }
+        val appRamMb = snapshot?.appPssMb
+        val hubRssMb = snapshot?.hubRssMb
+        val cliVer = snapshot?.cliVersion ?: "unknown"
+        val abis = safeSupportedAbis().joinToString(", ").ifBlank { "unknown" }
+        val lockMethod = AntigravityLockStore.getLockMethod(context).prefValue
+        val relockSec = AntigravityLockStore.getRelockTimeoutSeconds(context)
+        val recentsPrivacy = AntigravityLockStore.isRecentsPrivacyEnabled(context)
+        val idleSleepMins = AntigravityBackgroundController.getIdleSleepMinutes(context)
+        val betaChannel = isBetaUpdateChannelEnabled(context)
+        val agyLog = readLogTail(65536).lineSequence().toList().takeLast(120).joinToString("\n")
+        val installLog = readInstallLogTail(16384).lineSequence().toList().takeLast(40).joinToString("\n")
+
+        val raw = buildString {
+            appendLine("=== Antigravity for Android Diagnostics ===")
+            appendLine("App Version: v${BuildConfig.VERSION_NAME} (code=${BuildConfig.VERSION_CODE}, lite=${BuildConfig.AGY_LITE_UPDATE})")
+            appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}) • Device: ${Build.MANUFACTURER} ${Build.MODEL}")
+            appendLine("ABIs: $abis")
+            appendLine("Hub Mode: $hubMode")
+            appendLine("Hub Port Open: ${isPortOpen(HUB_PORT, 150)} • CLI Installed: ${isAgyInstalled()} • CLI Version: $cliVer")
+            appendLine(
+                "App PSS: ${appRamMb?.let { "${it} MB" } ?: "n/a"} • Hub RSS: ${hubRssMb?.let { "${it} MB" } ?: "n/a"} • " +
+                    "Idle Sleep: ${idleSleepMins}m • App Lock: $lockMethod (${relockSec}s, recentsPrivacy=$recentsPrivacy) • Beta Channel: $betaChannel"
+            )
+            appendLine()
+            appendLine("=== agy.log (last 120 lines) ===")
+            appendLine(agyLog.ifBlank { "(empty)" })
+            if (installLog.isNotBlank()) {
+                appendLine()
+                appendLine("=== install.log (last 40 lines) ===")
+                appendLine(installLog)
+            }
+        }
+        return AntigravityLogRedactor.redact(raw)
     }
 
     fun isAnnouncementApplicable(ann: PublicAnnouncement, currentVersion: String): Boolean {
@@ -927,10 +1061,21 @@ object AntigravityEngine {
 
     fun parseHubUrlFromLog(): String? {
         val urlFile = File(HUB_URL_FILE)
+        val urlPath = urlFile.absolutePath
         if (urlFile.isFile) {
+            val mtime = urlFile.lastModified()
+            val memUrl = cachedHubUrlValue
+            if (memUrl != null && cachedHubUrlPath == urlPath && mtime > 0L && mtime == cachedHubUrlMtime) {
+                return memUrl
+            }
             val persisted = runCatching { urlFile.readText().trim() }.getOrNull()
             val valid = persisted?.let { parseHubUrlFromText(it) }
-            if (valid != null) return valid
+            if (valid != null) {
+                cachedHubUrlValue = valid
+                cachedHubUrlPath = urlPath
+                cachedHubUrlMtime = mtime
+                return valid
+            }
         }
         val tail = readLogTail(65536)
         val fromTail = if (tail.isNotEmpty()) parseHubUrlFromText(tail) else null
@@ -950,7 +1095,16 @@ object AntigravityEngine {
             file.parentFile?.mkdirs()
             file.writeText(url)
             Os.chmod(file.absolutePath, 0b110000000) // 0600
+            cachedHubUrlValue = url
+            cachedHubUrlPath = file.absolutePath
+            cachedHubUrlMtime = file.lastModified()
         }
+    }
+
+    fun invalidateHubUrlCache() {
+        cachedHubUrlValue = null
+        cachedHubUrlPath = null
+        cachedHubUrlMtime = 0L
     }
 
     fun consumePendingNotification(): PendingNotification? {
@@ -1004,6 +1158,7 @@ object AntigravityEngine {
             }
         } finally {
             hubTransitionCount.decrementAndGet()
+            AntigravityBackgroundController.wakeMonitor()
         }
     }
 
@@ -1163,6 +1318,7 @@ object AntigravityEngine {
             }
         } finally {
             hubTransitionCount.decrementAndGet()
+            AntigravityBackgroundController.wakeMonitor()
         }
     }
 
@@ -1489,6 +1645,7 @@ EOF
             }
         }
         cachedHubListening = false
+        invalidateHubUrlCache()
     }
 
     suspend fun stopBackgroundProcessesSuspend() = withContext(Dispatchers.IO) {
@@ -1503,6 +1660,7 @@ EOF
             delay(50L)
         }
         cachedHubListening = false
+        invalidateHubUrlCache()
     }
 
     internal fun formatCurlSpeed(raw: String): String {
@@ -1707,5 +1865,6 @@ EOF
             Thread.sleep(100)
         }
         cachedHubListening = false
+        AntigravityBackgroundController.wakeMonitor()
     }
 }

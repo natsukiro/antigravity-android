@@ -2,6 +2,13 @@
     var enableBidi = /*__ENABLE_BIDI__*/false;
     var enablePersianUi = /*__ENABLE_PERSIAN_UI__*/false;
     var inlineDict = /*__INLINE_DICT__*/null;
+    if (window.__agyBidiInstalled && typeof window.__agyApplyBidiConfig === 'function') {
+        if (inlineDict && typeof inlineDict === 'object' && window.__agyBidiState) {
+            window.__agyBidiState.faDict = inlineDict;
+        }
+        window.__agyApplyBidiConfig(enableBidi, enablePersianUi);
+        return;
+    }
     window.__agyBidiCfg = { enableBidi: enableBidi, enablePersianUi: enablePersianUi };
 
     var st = window.__agyBidiState || (window.__agyBidiState = {
@@ -13,8 +20,10 @@
         faDictLoading: false,
         observerInstalled: false,
         observer: null,
-        applying: false
+        applying: false,
+        hasTranslated: false
     });
+    var ASCII_ONLY_RE = /^[\x00-\x7F]*$/;
 
     if (inlineDict && typeof inlineDict === 'object') {
         st.faDict = inlineDict;
@@ -25,8 +34,8 @@
     var CODE_LOCK_SEL = 'pre, code, kbd, samp, .monaco-editor, .xterm, [class*="diff-"], [class*="-diff"], [class*="diffEditor"], [class*="DiffEditor"], [class*="bg-diffEditor"], [class*="terminal-"], [class*="-terminal"], .terminal, [data-testid*="terminal"]:not([data-testid*="shortcut"]):not([data-testid*="keybind"]):not([role="dialog"] [data-testid*="terminal"]), [data-testid*="diff"]';
     var HARD_SKIP_SEL = 'pre, code, kbd, samp, script, style, noscript, svg, .monaco-editor, .xterm, [class*="diff-"], [class*="-diff"], [class*="diffEditor"], [class*="DiffEditor"], [class*="bg-diffEditor"], [class*="terminal-"], [class*="-terminal"], .terminal, [data-testid*="terminal"]:not([data-testid*="shortcut"]):not([data-testid*="keybind"]):not([role="dialog"] [data-testid*="terminal"]), [data-testid*="diff"]';
     var CHAT_PROSE_SEL = '[data-testid="live-user-turn"], [data-testid="live-agent-turn"], [data-testid*="message-content"], [class*="message-content"], [class*="message-body"], .prose, [class*="prose "], [class*=" prose"], [class*="markdown"]';
-    var CHROME_CONTAINER_SEL = '[role="dialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper], nav, aside, header, [class*="settings"], [data-testid*="settings"], [class*="sidebar"], [class*="toolbar"], [class*="popover"], [class*="sheet"]';
-    var PANEL_RTL_SEL = '[role="dialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper], [class*="popover"], [class*="sheet"], [class*="settings"]';
+    var CHROME_CONTAINER_SEL = '[role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], [aria-modal="true"], [data-state="open"], [data-radix-popper-content-wrapper], [data-radix-menu-content], [data-radix-dropdown-menu-content], [data-radix-select-viewport], [data-radix-popover-content], nav, aside, header, [class*="settings"], [data-testid*="settings"], [class*="sidebar"], [class*="toolbar"], [class*="popover"], [class*="sheet"]';
+    var PANEL_RTL_SEL = '[role="dialog"], [role="menu"], [role="listbox"], [aria-modal="true"], [data-radix-popper-content-wrapper], [data-radix-menu-content], [data-radix-dropdown-menu-content], [data-radix-select-viewport], [data-radix-popover-content], [class*="popover"], [class*="sheet"], [class*="settings"]';
     var KBD_BADGE_RE = /^(?:Ctrl|Cmd|Alt|Shift|Meta|CmdOrCtrl|Opt|⌘|⌥|⌃|⇧)(?:\s*\+\s*[^\s]+)+$/i;
     var LTR_VALUE_RE = /^(?:(?:Ctrl|Cmd|Alt|Shift|Meta|CmdOrCtrl|Opt|⌘|⌥|⌃|⇧)(?:\s*\+\s*[^\s]+)+|#[0-9a-fA-F]{3,8}|-?\d+(?:\.\d+)?(?:px|rem|em|vh|vw|%|ms|s))$/i;
 
@@ -50,13 +59,18 @@
     }
 
     function translateDurationFa(dur) {
-        return String(dur || '')
+        var s = String(dur || '').trim()
+            .replace(/(\d+)\s*d(?![a-z])/gi, '$1 روز')
+            .replace(/(\d+)\s*h(?![a-z])/gi, '$1 ساعت')
+            .replace(/(\d+)\s*m(?![a-z])/gi, '$1 دقیقه')
+            .replace(/(\d+)\s*s(?![a-z])/gi, '$1 ثانیه')
             .replace(/\b(\d+)\s*days?\b/gi, '$1 روز')
             .replace(/\b(\d+)\s*hours?\b/gi, '$1 ساعت')
             .replace(/\b(\d+)\s*minutes?\b/gi, '$1 دقیقه')
             .replace(/\b(\d+)\s*seconds?\b/gi, '$1 ثانیه')
             .replace(/\band\b/gi, 'و')
             .replace(/,\s*/g, '، ');
+        return s.replace(/(روز|ساعت|دقیقه|ثانیه)\s+(?=\d+\s*(?:روز|ساعت|دقیقه|ثانیه))/g, '$1 و ');
     }
 
     function lookupPersian(norm) {
@@ -115,7 +129,22 @@
             return 'طرح شما: ' + m[1].replace(/\bTrial\b/gi, 'آزمایشی');
         }
         if ((m = norm.match(/^(\d+(?:\.\d+)?)%\s+left$/i))) {
-            return m[1] + '% باقی‌مانده';
+            return '\u2066' + m[1] + '%\u2069 باقی‌مانده';
+        }
+        if ((m = norm.match(/^(\d+(?:\.\d+)?)%\s+remaining$/i))) {
+            return '\u2066' + m[1] + '%\u2069 باقی‌مانده';
+        }
+        if ((m = norm.match(/^(\d+(?:\.\d+)?)%\s+used$/i))) {
+            return '\u2066' + m[1] + '%\u2069 مصرف‌شده';
+        }
+        if ((m = norm.match(/^Resets?\s+in\s+(.+?)\.?$/i))) {
+            return 'بازنشانی در ' + translateDurationFa(m[1]);
+        }
+        if ((m = norm.match(/^Refreshes?\s+in\s+(.+?)\.?$/i))) {
+            return 'بازنشانی در ' + translateDurationFa(m[1]);
+        }
+        if ((m = norm.match(/^Expires?\s+in\s+(.+?)\.?$/i))) {
+            return 'انقضا در ' + translateDurationFa(m[1]);
         }
         if ((m = norm.match(/^(\d+)\s*h\s+limit$/i))) {
             return 'سقف ' + m[1] + ' ساعته';
@@ -226,7 +255,7 @@
             ' src: url(' + /*__VAZIRMATN_URL__*/"" + ') format("woff2 supports variations"), url(' + /*__VAZIRMATN_URL__*/"" + ') format("woff2");' +
             ' font-weight: 100 900;' +
             ' font-style: normal;' +
-            ' font-display: swap;' +
+            ' font-display: block;' +
             ' unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF;' +
             '}'
         );
@@ -288,6 +317,7 @@
 
     function applyBidiEl(cfg, el) {
         if (!el || el.nodeType !== 1) return;
+        if (el.getAttribute('data-agy-bidi') === '1' && el.getAttribute('dir') === 'auto') return;
         if (el.closest && el.closest(CODE_LOCK_SEL)) return;
         if (!st.origDir.has(el)) {
             st.origDir.set(el, el.hasAttribute('dir') ? el.getAttribute('dir') : null);
@@ -423,6 +453,14 @@
 
     function lookupInlineSplitFa(raw, parent) {
         var full = (parent && parent.textContent) ? parent.textContent.replace(/\s+/g, ' ').trim() : '';
+        var grandParent = parent && parent.parentElement;
+        var grandFull = (grandParent && grandParent.textContent) ? grandParent.textContent.replace(/\s+/g, ' ').trim() : '';
+        var greatGrand = grandParent && grandParent.parentElement;
+        var greatFull = (greatGrand && greatGrand.textContent) ? greatGrand.textContent.replace(/\s+/g, ' ').trim() : '';
+        var scopeText = (grandFull && grandFull.length <= 140) ? grandFull : full;
+        if (greatFull && greatFull.length <= 140 && /\d+(?:\.\d+)?%\s*left\b|^(?:Resets?|Refreshes?|بازنشانی)\s+(?:in|در)/i.test(greatFull)) {
+            scopeText = greatFull;
+        }
         if (raw === "Yes, and always allow '") {
             if (/'\s+in this conversation$/i.test(full)) {
                 return 'بله، و در این گفت‌وگو همیشه به «';
@@ -462,7 +500,19 @@
         if (/^Your plan:\s*$/i.test(raw)) {
             return 'طرح شما: ';
         }
-        if (/^\s*left\s*$/i.test(raw) && /\d+(?:\.\d+)?%\s*left$/i.test(full)) {
+        if (/^\s*left\s*$/i.test(raw) && /\d+(?:\.\d+)?%\s*left\b/i.test(scopeText)) {
+            return ' باقی‌مانده';
+        }
+        if (/^\s*%\s*left\s*$/i.test(raw) && /\d+(?:\.\d+)?\s*%\s*left\b/i.test(scopeText)) {
+            return '% باقی‌مانده';
+        }
+        if (/^Resets?\s+in\s*:?\s*$/i.test(raw)) {
+            return 'بازنشانی در ';
+        }
+        if (/^\s*\d+\s*[dhms](?:\s+\d+\s*[dhms])*\s*$/i.test(raw) && /^(?:Resets?|Refreshes?|بازنشانی)\s+(?:in|در)/i.test(scopeText)) {
+            return translateDurationFa(raw);
+        }
+        if (/^\s*left\s*$/i.test(full) && parent && parent.previousElementSibling && /\d+(?:\.\d+)?%/.test(parent.previousElementSibling.textContent || '')) {
             return ' باقی‌مانده';
         }
         return null;
@@ -470,52 +520,11 @@
 
     function translateSingleTextNode(node, translate) {
         if (!node || node.nodeType !== 3) return;
-        var parent = node.parentElement;
-        if (!parent) return;
-        if (translate) {
-            var tag = parent.tagName;
-            if (tag === 'TEXTAREA' || tag === 'INPUT' || isExcludedChrome(parent)) return;
-            if (parent.closest && parent.closest('[contenteditable="true"]')) return;
-            var raw = node.nodeValue;
-            if (!raw) return;
-            var splitFa = lookupInlineSplitFa(raw, parent);
-            if (splitFa) {
-                var sRec = st.origText.get(node);
-                if (!sRec || raw !== sRec.translated) {
-                    st.origText.set(node, { orig: raw, translated: splitFa });
-                }
-                if (node.nodeValue !== splitFa) {
-                    node.nodeValue = splitFa;
-                }
-                var sRtlHost = parent.closest('h1, h2, h3, h4, h5, h6, p, label, button, a, summary, [role="menuitem"], [role="option"], [role="tab"], [class*="settings-row"]') || parent;
-                if (!sRtlHost.closest('[data-agy-kbd="1"]')) {
-                    markChromeDir(sRtlHost, 'rtl', 'data-agy-fa-rtl');
-                }
-                return;
+        if (!translate) {
+            var rawOff = node.nodeValue;
+            if (!rawOff || ASCII_ONLY_RE.test(rawOff)) {
+                if (!st.origText.has(node)) return;
             }
-            var norm = raw.replace(/\s+/g, ' ').trim();
-            if (!norm) return;
-            if (LTR_VALUE_RE.test(norm)) {
-                markChromeDir(parent, 'ltr', 'data-agy-kbd');
-                return;
-            }
-            var fa = lookupPersian(norm);
-            if (!fa) return;
-            var lead = raw.match(/^\s*/)[0];
-            var trail = raw.match(/\s*$/)[0];
-            var nextVal = lead + fa + trail;
-            var rec = st.origText.get(node);
-            if (!rec || raw !== rec.translated) {
-                st.origText.set(node, { orig: raw, translated: nextVal });
-            }
-            if (node.nodeValue !== nextVal) {
-                node.nodeValue = nextVal;
-            }
-            var rtlHost = parent.closest('h1, h2, h3, h4, h5, h6, p, label, button, a, summary, [role="menuitem"], [role="option"], [role="tab"], [class*="settings-row"]') || parent;
-            if (!rtlHost.closest('[data-agy-kbd="1"]')) {
-                markChromeDir(rtlHost, 'rtl', 'data-agy-fa-rtl');
-            }
-        } else {
             var saved = st.origText.get(node);
             if (saved) {
                 if (node.nodeValue === saved.translated) {
@@ -523,6 +532,53 @@
                 }
                 st.origText.delete(node);
             }
+            return;
+        }
+        var parent = node.parentElement;
+        if (!parent) return;
+        var tag = parent.tagName;
+        if (tag === 'TEXTAREA' || tag === 'INPUT' || isExcludedChrome(parent)) return;
+        if (parent.closest && parent.closest('[contenteditable="true"]')) return;
+        var raw = node.nodeValue;
+        if (!raw) return;
+        var splitFa = lookupInlineSplitFa(raw, parent);
+        if (splitFa) {
+            st.hasTranslated = true;
+            var sRec = st.origText.get(node);
+            if (!sRec || raw !== sRec.translated) {
+                st.origText.set(node, { orig: raw, translated: splitFa });
+            }
+            if (node.nodeValue !== splitFa) {
+                node.nodeValue = splitFa;
+            }
+            var sRtlHost = parent.closest('h1, h2, h3, h4, h5, h6, p, label, button, a, summary, [role="menuitem"], [role="option"], [role="tab"], [class*="settings-row"]') || parent;
+            if (!sRtlHost.closest('[data-agy-kbd="1"]')) {
+                markChromeDir(sRtlHost, 'rtl', 'data-agy-fa-rtl');
+            }
+            return;
+        }
+        var norm = raw.replace(/\s+/g, ' ').trim();
+        if (!norm) return;
+        if (LTR_VALUE_RE.test(norm)) {
+            markChromeDir(parent, 'ltr', 'data-agy-kbd');
+            return;
+        }
+        var fa = lookupPersian(norm);
+        if (!fa) return;
+        st.hasTranslated = true;
+        var lead = raw.match(/^\s*/)[0];
+        var trail = raw.match(/\s*$/)[0];
+        var nextVal = lead + fa + trail;
+        var rec = st.origText.get(node);
+        if (!rec || raw !== rec.translated) {
+            st.origText.set(node, { orig: raw, translated: nextVal });
+        }
+        if (node.nodeValue !== nextVal) {
+            node.nodeValue = nextVal;
+        }
+        var rtlHost = parent.closest('h1, h2, h3, h4, h5, h6, p, label, button, a, summary, [role="menuitem"], [role="option"], [role="tab"], [class*="settings-row"]') || parent;
+        if (!rtlHost.closest('[data-agy-kbd="1"]')) {
+            markChromeDir(rtlHost, 'rtl', 'data-agy-fa-rtl');
         }
     }
 
@@ -595,14 +651,16 @@
             if (document.body) {
                 applyBidi(cfg, document.body);
                 if (cfg.enablePersianUi) {
+                    st.hasTranslated = true;
                     applyPanelRtl(document.body);
-                }
-                translateTextNodes(document.body, !!cfg.enablePersianUi);
-                translateAttributes(document.body, !!cfg.enablePersianUi);
-                if (cfg.enablePersianUi) {
+                    translateTextNodes(document.body, true);
+                    translateAttributes(document.body, true);
                     lockLtrValues(document.body);
-                } else {
+                } else if (st.hasTranslated) {
+                    translateTextNodes(document.body, false);
+                    translateAttributes(document.body, false);
                     restoreChromeDirs(document.body);
+                    st.hasTranslated = false;
                 }
             }
         } catch (e) {} finally {
@@ -707,9 +765,9 @@
     }
 
     var pendingMutations = [];
-    var flushScheduled = false;
+    var flushTimer = 0;
     function flushPendingMutations() {
-        flushScheduled = false;
+        flushTimer = 0;
         if (!pendingMutations.length) return;
         var batch = pendingMutations;
         pendingMutations = [];
@@ -717,16 +775,54 @@
     }
     function queueMutations(mutations) {
         if (!mutations || !mutations.length) return;
+        var cfg = window.__agyBidiCfg || { enableBidi: false, enablePersianUi: false };
+        if (!cfg.enableBidi && !cfg.enablePersianUi) return;
+
+        var syncChromeMutations = [];
         for (var i = 0; i < mutations.length; i++) {
-            pendingMutations.push(mutations[i]);
+            var m = mutations[i];
+            if (m.type === 'childList' && m.addedNodes && m.addedNodes.length > 0) {
+                var isChromeInsert = false;
+                var hasNonAscii = false;
+                for (var j = 0; j < m.addedNodes.length; j++) {
+                    var n = m.addedNodes[j];
+                    if (n.nodeType === 1) {
+                        if (!isFastSkipProseNode(n)) {
+                            isChromeInsert = true;
+                            break;
+                        }
+                        hasNonAscii = true;
+                    } else if (n.nodeType === 3 && n.nodeValue && !ASCII_ONLY_RE.test(n.nodeValue)) {
+                        hasNonAscii = true;
+                    }
+                }
+                if (isChromeInsert) {
+                    // Translate newly mounted UI chrome & submenus synchronously in this
+                    // MutationObserver microtask before Chromium paints frame 1 (zero pop-in).
+                    syncChromeMutations.push(m);
+                    continue;
+                }
+                if (!cfg.enablePersianUi && !hasNonAscii) continue;
+            } else if (!cfg.enablePersianUi) {
+                continue;
+            }
+            pendingMutations.push(m);
         }
-        if (flushScheduled) return;
-        flushScheduled = true;
-        if (typeof window.requestAnimationFrame === 'function' && !document.hidden) {
-            window.requestAnimationFrame(flushPendingMutations);
-        } else {
-            setTimeout(flushPendingMutations, 32);
+
+        if (syncChromeMutations.length > 0) {
+            handleMutations(syncChromeMutations);
         }
+
+        if (!pendingMutations.length || flushTimer) return;
+        // Throttle streaming prose / text updates (~110ms) to keep AI streaming CPU low
+        flushTimer = setTimeout(function() {
+            flushTimer = 0;
+            if (!document.hidden && typeof window.requestAnimationFrame === 'function') {
+                window.requestAnimationFrame(flushPendingMutations);
+            } else {
+                flushPendingMutations();
+            }
+        }, 110);
     }
 
     function ensureObserver() {
@@ -744,6 +840,24 @@
         });
     }
 
+    if ((enableBidi || enablePersianUi) && document.fonts && typeof document.fonts.load === 'function') {
+        try { document.fonts.load('400 14px "AgyVazirmatn"').catch(function(){}); } catch (e) {}
+    }
+    window.__agyBidiRefresh = function() {
+        applyAll();
+        ensureObserver();
+    };
+    window.__agyApplyBidiConfig = function(nextBidi, nextPersianUi) {
+        var cfg = window.__agyBidiCfg || (window.__agyBidiCfg = { enableBidi: false, enablePersianUi: false });
+        var changed = (cfg.enableBidi !== !!nextBidi) || (cfg.enablePersianUi !== !!nextPersianUi);
+        cfg.enableBidi = !!nextBidi;
+        cfg.enablePersianUi = !!nextPersianUi;
+        if (changed) {
+            applyAll();
+        }
+        ensureObserver();
+    };
+    window.__agyBidiInstalled = true;
     applyAll();
     ensureObserver();
 })();
