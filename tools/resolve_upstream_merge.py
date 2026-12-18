@@ -14,6 +14,7 @@ CONFLICT_RE = re.compile(
     re.DOTALL,
 )
 VERSION_LINE_RE = re.compile(r'^\s*(?:versionCode\s+\d+|versionName\s+"[^"]+")\s*$')
+PERM_LINE_RE = re.compile(r'^\s*<uses-permission\b[^>]*/>\s*$')
 
 
 def _is_version_only(block: str) -> bool:
@@ -64,6 +65,38 @@ def resolve_build_gradle(path: Path) -> bool:
     return all_resolved and "<<<<<<< " not in updated
 
 
+def _is_permission_only(block: str) -> bool:
+    lines = [line for line in block.splitlines() if line.strip()]
+    return bool(lines) and all(PERM_LINE_RE.match(line) for line in lines)
+
+
+def resolve_manifest(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    text = path.read_text(encoding="utf-8")
+    all_resolved = True
+
+    def repl(match: re.Match[str]) -> str:
+        nonlocal all_resolved
+        ours, theirs = match.group(1), match.group(2)
+        if _is_permission_only(ours) and _is_permission_only(theirs):
+            merged: list[str] = []
+            seen: set[str] = set()
+            for line in ours.splitlines() + theirs.splitlines():
+                key = line.strip()
+                if key and key not in seen:
+                    seen.add(key)
+                    merged.append(line)
+            return "\n".join(merged) + "\n"
+        all_resolved = False
+        return match.group(0)
+
+    updated = CONFLICT_RE.sub(repl, text)
+    if updated != text:
+        path.write_text(updated, encoding="utf-8", newline="\n")
+    return all_resolved and "<<<<<<< " not in updated
+
+
 def main() -> int:
     res = subprocess.run(
         ["git", "diff", "--name-only", "--diff-filter=U"],
@@ -79,6 +112,9 @@ def main() -> int:
     for rel in unmerged:
         if rel == "app/build.gradle":
             if resolve_build_gradle(ROOT / rel):
+                subprocess.run(["git", "add", rel], cwd=ROOT, check=True)
+        elif rel == "app/src/main/AndroidManifest.xml":
+            if resolve_manifest(ROOT / rel):
                 subprocess.run(["git", "add", rel], cwd=ROOT, check=True)
 
     res_after = subprocess.run(

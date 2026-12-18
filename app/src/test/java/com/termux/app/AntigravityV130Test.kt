@@ -119,7 +119,7 @@ class AntigravityV130Test {
         assertFalse(bridge.contains("document.querySelectorAll('div, span, p, h1, h2, h3, [role=\"heading\"]')"))
         assertTrue(bridge.contains("overlay.querySelectorAll('div, span, p, h1, h2, h3, [role=\"heading\"]')"))
 
-        val blobJs = AntigravityJsBridge.buildBlobDownloadJs("blob:http://localhost:4400/123", "fallback.bin")
+        val blobJs = AntigravityJsBridge.buildBlobDownloadJs("blob:http://localhost:4410/123", "fallback.bin")
         assertTrue(blobJs.contains("__agyGetBlobMeta"))
         assertTrue(blobJs.contains("download_error"))
         assertTrue(blobJs.contains("mimeType"))
@@ -275,7 +275,7 @@ class AntigravityV130Test {
     @Test
     fun logRedactor_masksEmailsTokensAndBearerHeaders() {
         val raw = """
-            Connecting to http://127.0.0.1:4400/#t=superSecretToken123
+            Connecting to http://127.0.0.1:4410/#t=superSecretToken123
             Account: user.name+tag@gmail.com signed in
             Authorization: Bearer ya29.a0AfH6SMBxYzAbcDef123456
             {"access_token":"secret_acc_tok","refresh_token":"secret_ref_tok","email":"dev@example.org"}
@@ -451,7 +451,7 @@ class AntigravityV130RobolectricTest {
         assertFalse(WebViewPopupHelper.isInteractiveAuthOrAddonUri(android.net.Uri.parse("https://en.wikipedia.org/wiki/Kotlin")))
 
         assertTrue(WebViewPopupHelper.isAllowedHttpsSubframe(android.net.Uri.parse("https://linear.app/embed/auth")))
-        assertTrue(WebViewPopupHelper.isAllowedHttpsSubframe(android.net.Uri.parse("http://localhost:4400/frame")))
+        assertTrue(WebViewPopupHelper.isAllowedHttpsSubframe(android.net.Uri.parse("http://localhost:4410/frame")))
         assertFalse(WebViewPopupHelper.isAllowedHttpsSubframe(android.net.Uri.parse("http://evil.example.com/frame")))
         assertFalse(WebViewPopupHelper.isAllowedHttpsSubframe(android.net.Uri.parse("file:///etc/passwd")))
         assertTrue(WebViewPopupHelper.isAllowedHttpsSubframe(android.net.Uri.parse("about:blank")))

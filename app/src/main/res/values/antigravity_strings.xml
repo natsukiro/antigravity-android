@@ -5,9 +5,9 @@
     <string name="agy_status_engine_checking">Embedded Engine: Checking…</string>
     <string name="agy_status_engine_active">Embedded Engine: Active (%1$s)</string>
     <string name="agy_status_engine_init">Embedded Engine: Initializing</string>
-    <string name="agy_status_hub_checking">Antigravity Hub (4400): Checking…</string>
-    <string name="agy_status_hub_online">Antigravity Hub (4400): Online</string>
-    <string name="agy_status_hub_offline">Antigravity Hub (4400): Offline</string>
+    <string name="agy_status_hub_checking">Antigravity Hub (4410): Checking…</string>
+    <string name="agy_status_hub_online">Antigravity Hub (4410): Online</string>
+    <string name="agy_status_hub_offline">Antigravity Hub (4410): Offline</string>
     <string name="agy_status_data_saver">Data Saver: AGY_CLI_DISABLE_AUTO_UPDATE=1</string>
 
     <string name="agy_section_accounts">Accounts &amp; Quota</string>

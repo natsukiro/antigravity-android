@@ -28,8 +28,10 @@ PORT_FILES = [
     "app/src/main/java/com/termux/app/AntigravityFileHelper.kt",
     "app/src/main/java/com/termux/app/AntigravityMainActivity.kt",
     "app/src/main/java/com/termux/app/LocalBridgeServer.kt",
+    "app/src/main/res/values/antigravity_strings.xml",
     "app/src/test/java/com/termux/app/AntigravityCoreTest.kt",
     "app/src/test/java/com/termux/app/AntigravityV121Test.kt",
+    "app/src/test/java/com/termux/app/AntigravityV130Test.kt",
 ]
 
 RELEASE_REPO_FILES = [
@@ -85,6 +87,7 @@ def replace_local_ports() -> None:
         ("uri.port == 4400 || uri.port == 4401", "uri.port == 4410 || uri.port == 4411"),
         ("== 4400", "== 4410"),
         ("== 4401", "== 4411"),
+        ("(4400)", "(4410)"),
     ]
     for rel in PORT_FILES:
         p = ROOT / rel
@@ -106,8 +109,12 @@ def replace_release_repo(fork_slug: str) -> None:
             continue
         text = read_text(p)
         updated = text.replace(
-            f"https://api.github.com/repos/MasterPieceZez/antigravity-android/releases/latest",
+            "https://api.github.com/repos/MasterPieceZez/antigravity-android/releases/latest",
             f"https://api.github.com/repos/{fork_slug}/releases/latest",
+        )
+        updated = updated.replace(
+            "https://api.github.com/repos/MasterPieceZez/antigravity-android/releases?per_page=",
+            f"https://api.github.com/repos/{fork_slug}/releases?per_page=",
         )
         updated = updated.replace(
             "/MasterPieceZez/antigravity-android/releases/download/",
